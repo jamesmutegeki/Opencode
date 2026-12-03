@@ -1,3 +1,35 @@
+## 2026-12-04 — Upgrade to 2.4.4 and remove dead plugins
+
+**Upgrade:** `@opencode/cli` 2.4.3 → 2.4.4 via `npm install -g @opencode/cli@2.4.4` (no leftover trash, `bin/opencode.exe` 266 MB → 257.5 MB, new SHA-256 prefix `09325DEC`). Relevant fixes in this patch:
+
+- Retries in-flight MCP tool calls that were aborted by a concurrent session-expiry reconnect (#67852)
+- New experimental `mcp_resilience` flag behind the feature flag, plus Code Mode durability improvements (#62756, #67628, #67411)
+- Cancels piped stdin waits on abort in `opencode run` (#65910)
+- Fixes loopback URL detection for `localhost.`, unbracketed `::1` and non-IPv4 `127.*` hostnames (#67420) — relevant to the FCC proxy on `127.0.0.1:8082`
+- Stops auto-unarchiving archived sessions when sending prompts, commands, skills or shell calls (#67365)
+- Preserves permission-denial reasons through tool error wrappers (#67420)
+
+**Dead plugins removed.** `opencode-agent-skills` 0.7.0 exports only a named `SkillsPlugin` const, not the V2 default export with an id and effect or setup function, so it has failed to load since 2026-10-29 and produced `PluginModule.LoadError` on every attempt. 0.7.0 is still the latest published version, so there is no upgrade that fixes it. Archived to `archive/plugins/opencode-agent-skills.2026-12-04/` rather than deleted. Its heavy dependencies (`@huggingface/transformers`, `onnxruntime-node`, `onnxruntime-web`) were already removed earlier in the session.
+
+`plugins/src/` was an orphan duplicate of that plugin's source tree, referenced by nothing. Archived to `archive/plugins/orphaned-src.2026-12-04/`.
+
+`plugins/lib/` was kept: `tools/changed-files.ts` and `dist/tools/changed-files.js` both import `plugins/lib/changed-files-store.js` at runtime.
+
+The global plugins directory now loads exactly four plugins: `ecc`, `opencode-apify`, `opencode-firecrawl`, `opencode-tavily`.
+
+**Idle-location unload verified.** With `experimental.location_idle_timeout` set to `10 minutes`, two fresh folders each spawned their own set of 4 non-poolable MCP servers. Measured over 12 minutes of inactivity:
+
+```
+baseline (3 locations)        : 13 processes, 734 MB
+after opening 2 new folders   : 21 processes, 1360 MB   (+8, exactly 2 x 4)
+t+9 min                       : 17 processes, 1020 MB   (first location unloaded)
+t+10 min                      : 13 processes,  736 MB   (second location unloaded)
+t+11 min                      :  5 processes,  164 MB   (the remaining idle ones too)
+final                         :  5 processes,  164 MB   0 of the 8 new PIDs alive
+```
+
+The `location services evicted` log event confirms the mechanism. The per-directory MCP process leak is now self-healing instead of permanent.
+
 ## 2026-12-04 — Fix the multi-minute startup lag and make idle locations self-unload
 
 Two independent causes of opencode lagging, both measured and fixed.
