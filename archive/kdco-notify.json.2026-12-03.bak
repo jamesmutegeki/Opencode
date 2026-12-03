@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "Configuration for profiles/ws/plugins/notify.ts",
+    "This file is INDEPENDENT of the top-level `notifications` key in opencode.json:",
+    "  - opencode.json `notifications: false` disables opencode's built-in TUI toast.",
+    "  - this file drives the notify plugin: desktop toasts, terminal title, cmux status.",
+    "Keeping TUI toasts off while the plugin handles desktop alerts avoids DOUBLE",
+    "notifications. This is the intended, deterministic arrangement.",
+    "Set \"enabled\": false below to silence desktop notifications entirely."
+  ],
+  "enabled": true,
+  "notifyChildSessions": false,
+  "sounds": {
+    "idle": "Glass",
+    "error": "Basso",
+    "permission": "Submarine"
+  },
+  "quietHours": {
+    "enabled": false,
+    "start": "22:00",
+    "end": "08:00"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/deepseek-v4-flash-free",
+  "small_model": "opencode/deepseek-v4-flash-free",
+  "provider": {
+    "opencode": {
+      "options": {
+        "includeUsage": true
+      }
+    }
+  },
+  "mcp": {
+    "your-server-name": {
+      "type": "remote",
+      "url": "https://example.com/mcp",
+      "enabled": true
+    }
+  }
+}

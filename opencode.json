@@ -168,13 +168,11 @@
     "instructions/apify-routing.md"
   ],
 
-  "skills": {
-    "paths": [
-      "./skills"
-    ]
-  },
+  "skills": [
+    "./skills"
+  ],
 
-  "agent": {
+  "agents": {
     "build": {
       "description": "Primary coding agent for development work",
       "mode": "primary",
@@ -474,19 +472,79 @@
   },
 
   "mcp": {
+    "timeout": {
+      "startup": 60000
+    },
     "servers": {
       "semantic-scholar": {
         "type": "local",
         "command": ["node", "C:/Users/james/AppData/Roaming/npm/node_modules/@xbghc/semanticscholar-mcp/dist/index.js"],
+        "cwd": "~",
         "environment": {
           "SEMANTIC_SCHOLAR_API_KEY": "{env:SEMANTIC_SCHOLAR_API_KEY}"
         },
-        "enabled": true
+        "protocol": "legacy",
+        "pool": true
       },
       "duckdb": {
         "type": "local",
         "command": ["node", "C:/Users/james/AppData/Roaming/npm/node_modules/duckdb-mcp/dist/index.js"],
-        "enabled": true
+        "cwd": "~",
+        "protocol": "legacy",
+        "pool": true
+      },
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp",
+        "pool": true
+      },
+      "firecrawl": {
+        "type": "remote",
+        "url": "https://mcp.firecrawl.dev/v2/mcp",
+        "headers": {
+          "Authorization": "Bearer {env:FIRECRAWL_API_KEY}"
+        },
+        "pool": true
+      },
+      "exa": {
+        "type": "remote",
+        "url": "https://mcp.exa.ai/mcp",
+        "protocol": "legacy",
+        "pool": true
+      },
+      "gh_grep": {
+        "type": "remote",
+        "url": "https://mcp.grep.app",
+        "protocol": "legacy",
+        "pool": true
+      },
+      "supabase": {
+        "type": "remote",
+        "url": "https://mcp.supabase.com/mcp",
+        "pool": true
+      },
+      "playwright": {
+        "type": "local",
+        "command": ["node", "C:/Users/james/AppData/Roaming/npm/node_modules/@playwright/mcp/cli.js"],
+        "cwd": "~",
+        "protocol": "legacy",
+        "pool": true
+      },
+      "chrome-devtools": {
+        "type": "local",
+        "command": ["node", "C:/Users/james/AppData/Roaming/npm/node_modules/chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js"],
+        "cwd": "~",
+        "protocol": "legacy",
+        "pool": true
+      },
+      "github": {
+        "type": "local",
+        "command": ["C:/Users/james/.local/bin/github-mcp-server.exe", "stdio"],
+        "cwd": "~",
+        "environment": {
+          "GITHUB_PERSONAL_ACCESS_TOKEN": "{env:GITHUB_TOKEN}"
+        },
+        "pool": true
       }
     }
   },

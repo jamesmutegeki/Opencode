@@ -1,0 +1,16 @@
+{
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "command": "node",
+        "args": [
+          "C:/Users/james/AppData/Roaming/npm/node_modules/@playwright/mcp/cli.js"
+        ],
+        "transport": "stdio"
+      }
+    },
+    "plugin": [
+      "opencode-agent-memory"
+    ]
+  }
+}

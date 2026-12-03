@@ -1,0 +1,12 @@
+@echo off
+ping -n 1 8.8.8.8 >nul
+if %errorlevel% equ 0 (
+    :: Clear the variable so OpenCode uses your opencode.json settings natively
+    set "OPENCODE_CONFIG_CONTENT="
+    echo Online - Using OpenCode Zen and config file settings
+) else (
+    :: Keep the offline fallback for Ollama
+    set OPENCODE_CONFIG_CONTENT={"model":"ollama/qwen2.5-coder:7b"}
+    echo Offline - using ollama/qwen2.5-coder:7b
+)
+opencode

@@ -1,0 +1,11 @@
+$online = Test-Connection -ComputerName "8.8.8.8" -Count 1 -Quiet
+if ($online) {
+    # Remove the forced environment override so OpenCode can read your json settings natively
+    if (Test-Path Env:\OPENCODE_CONFIG_CONTENT) { Remove-Item Env:\OPENCODE_CONFIG_CONTENT }
+    Write-Host "Online - Pulling from opencode.json"
+} else {
+    # If offline, fall back to your local Ollama setup
+    $env:OPENCODE_CONFIG_CONTENT = '{"model":"ollama/qwen2.5-coder:7b"}'
+    Write-Host "Offline - using ollama/qwen2.5-coder:7b"
+}
+& "C:\Users\james\AppData\Roaming\npm\node_modules\opencode-ai\bin\opencode.exe" $args

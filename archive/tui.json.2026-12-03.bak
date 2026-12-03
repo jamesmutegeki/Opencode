@@ -1,0 +1,12 @@
+{
+  "plugin": [
+    "oh-my-opencode",
+    "opencode-agents-sidebar",
+    "opencode-froggy",
+    "opencode-quotes-plugin",
+    "opencode-snippets",
+    "opencode-throughput",
+    "opencode-usage-monitor",
+    "oh-my-opencode-slim"
+  ]
+}

@@ -1,3 +1,38 @@
+## 2026-12-03 — Unify global config, restore all MCP servers, cut MCP process count 13×
+
+One config now applies from every folder, all 11 MCP servers are restored, and the MCP process count dropped from 65 (3.38 GB) to 5 (335 MB).
+
+**Config unification.** `opencode debug config` showed the global file was being overridden from many cwds. Removed every shadowing config (archived, not deleted, under `archive/`):
+
+- `C:\Users\james\opencode.jsonc` — V1-shaped, held 8 MCP servers that could never load
+- `C:\Users\james\.opencode\opencode.json` — overrode the global config for every cwd under the home dir
+- `C:\Users\james\.opencode\src\tools\opencode.json` — forced `opencode/deepseek-v4-flash-free`
+- `C:\Users\james\Opencode\opencode.jsonc` — second copy of the V1 server set
+- `C:\Users\james\ECC\.opencode\opencode.json` — ECC-only overrides
+- `C:\Users\james\AGENTS.md`, `C:\Users\james\CLAUDE.md` — home-root instruction files that only loaded under the home dir
+- `C:\Users\james\.config\opencode\profiles\ws\` — unused profile
+
+Also archived dead plugin config whose plugins are not installed and which `opencode.exe` never references by filename: `dcp.jsonc`, `ocx.jsonc`, `smart-title.jsonc`, `smart-voice-notify.jsonc`, `opencode-mem.jsonc`, `kdco-notify.json`, `tui.json`. And three launchers in `.opencode\src\tools` that forced `OPENCODE_CONFIG_CONTENT`: `opencode (2).bat`, `opencode (2).json`, `opencode-Mr-James.ps1`.
+
+**MCP servers restored** in V2 shape under `mcp.servers` in `opencode.json`: context7, firecrawl, exa, gh_grep, supabase, playwright, chrome-devtools, github, plus the existing semantic-scholar and duckdb. `apify` comes from the `opencode-apify` plugin.
+
+**Process-count fix.** The 65-process explosion was three separate causes:
+
+1. `chrome-devtools` ran via `npx -y`, which spawned a 4-process chain per connection. Replaced with a global install invoked directly through `node`.
+2. Each directory opened in the background service spawned its own copy of every non-poolable local MCP server. Added `pool: true` to every server, a fixed `cwd` of `~` for local servers (required for pooling), and `protocol: "legacy"` on the six servers that only speak pre-2026-07-28 revisions, which also removes the wasteful discovery probe that produced the `server-discover-probe-1` transport errors. `github` now pools to a single shared process across all directories.
+3. Removed 1.52 GB of dead packages from `~/.config/opencode/node_modules`: four Linux `@opencode/cli-linux-*` binaries and two Linux `@oven/bun-*` binaries on a Windows host, a duplicate `@opencode/cli`, and the `onnxruntime-node` / `onnxruntime-web` / `@huggingface/transformers` stack whose only consumer is the `opencode-agent-skills` plugin that fails to load under V2.
+
+Also deleted the 929 MB `_npx` cache, now that no MCP server launches through `npx`.
+
+Verified:
+- `opencode debug config` from `D:\Projects general`, `C:\Users\james`, `C:\Users\james\Documents`, `C:\Users\james\ECC`, `D:\`, `C:\Users\james\Opencode`, `C:\Users\james\.opencode\src\tools` and `C:\Users\james\Desktop` all resolve to the single config `C:\Users\james\.config\opencode\opencode.json`, with model `nvidia/minimaxai/minimax-m3.1-flash` in every case.
+- `opencode mcp list` reports all 11 servers connected.
+- MCP processes fell from 65 (3376.7 MB) to 5 (283.1 MB) after a service restart.
+- `opencode debug agents` returns the same 35 agents from `D:\Projects general` and `C:\Users\james\ECC`; ECC contributed no unique agents or commands.
+- C: free space rose from 79.11 GB to 79.97 GB.
+
+**Known issue, not fixed.** The background service (`opencode serve --service`) keeps a directory context per folder it has ever seen, and each context holds its own copy of the four non-poolable local MCP servers. Opening 8 new folders added 32 permanent processes (2.3 GB) that did not release after the client exited. `opencode --standalone` does not touch the shared service and leaks nothing; `opencode service restart` reclaims everything. `pool: true` cannot fix this for the four legacy local servers because they use MCP SDK 1.x and cannot negotiate the 2026-07-28 revision that pooling requires.
+
 ## 2026-12-03 — Add postamble rule to AGENTS.md
 
 Added two rules to Section 7 (Communication) so replies close the same way every time:

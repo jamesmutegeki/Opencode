@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/deepseek-v4-flash-free",
+  "small_model": "opencode/deepseek-v4-flash-free",
+  "provider": {
+    "opencode": {
+      "options": {
+        "includeUsage": true
+      }
+    }
+  }
+  {
+  "plugin": ["@franlol/opencode-md-table-formatter@latest"],
+}
+}

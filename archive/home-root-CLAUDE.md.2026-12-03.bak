@@ -1,0 +1,21 @@
+# CLAUDE.md - Fable 5 Style Project Instructions
+
+> This file provides project-specific instructions for the Fable 5 agent. Check this into your repository.
+
+## Project Conventions
+
+### Commands
+- Build: `npm run build`
+- Test: `npm test`
+- Lint: `npm run lint`
+- Dev: `npm run dev`
+
+### Stack
+- Language: TypeScript
+- Framework: (your framework)
+- Key libraries: (your key libraries)
+
+### Rules
+- Named exports, never default exports
+- Tests live next to source: `foo.ts` → `foo.test.ts`
+- All API routes return `{ data, error }` shape
