@@ -1,3 +1,23 @@
+## 2026-12-04 — Make the FCC proxy survive WSL idle shutdown
+
+The FCC proxy (free-claude-code on `http://127.0.0.1:8082`) kept dying even though its systemd unit was enabled and the user manager had linger enabled. Two causes, both fixed:
+
+1. **WSL tore the distro down ~20-30 s after boot.** With no `wsl.exe` client session attached, WSL shut the distro down and the `fcc-server.service` unit went with it. The `systemd` journal showed the unit being stopped cleanly seconds after every start. The fix is a long-lived `wsl.exe -d Ubuntu -u root -- sleep infinity` client session that holds the distro open. Verified: with the keepalive present the proxy still answered `200` in 76 ms after 100 s of idle, well past the 60 s idle timeout; without it the service was stopped within ~20 s.
+2. **The autostart task was logon-only and battery-blocked.** Once the proxy died it was never restarted. The task now also repeats every 10 minutes, allows starts on battery, does not stop on battery, has `StartWhenAvailable`, and restarts up to 2 times on failure.
+
+The keepalive lives in its own task, `FCC proxy keepalive (WSL)`, rather than as a child of the health check. The health check (`FCC proxy autostart (WSL)`) runs `scripts/start-fcc-proxy.ps1`, which verifies the proxy answers and boots the distro if it does not. Splitting them matters: when the keepalive was spawned from inside the health-check script, the task scheduler waited on the never-exiting child and the task never completed.
+
+New in this repo:
+- `scripts/start-fcc-proxy.ps1` — the health check, installed to `%USERPROFILE%\.local\bin\start-fcc-proxy.ps1`
+- `scripts/register-fcc-proxy-tasks.ps1` — registers both tasks, installs the health check, idempotent and safe to re-run
+
+Verified:
+- `http://127.0.0.1:8082/admin/api/status` → 200 in 76-119 ms; `/v1/models` → 200
+- `systemctl --user is-active fcc-server.service` → `active` inside WSL
+- Both tasks registered: keepalive `Running`, health check `Ready` with a 10-minute repetition trigger
+- Re-running the registration script is idempotent and leaves the proxy up
+- The repo copy and the installed copy of the health script are byte-identical (SHA-256 `58D16158...`)
+
 ## 2026-12-03 — Unify global config, restore all MCP servers, cut MCP process count 13×
 
 One config now applies from every folder, all 11 MCP servers are restored, and the MCP process count dropped from 65 (3.38 GB) to 5 (335 MB).
