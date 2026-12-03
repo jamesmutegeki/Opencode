@@ -1,3 +1,14 @@
+## 2026-12-03 — Add postamble rule to AGENTS.md
+
+Added two rules to Section 7 (Communication) so replies close the same way every time:
+
+1. **Postamble rule**: close every substantive reply with a short, precise summary of what changed and how it was verified, naming file paths, commands, and measured numbers, without restating the reasoning.
+2. **Output exception**: skip the postamble when the reply is the requested output itself (deliverable text, file contents, code, a reformatted artifact); deliver the output and stop.
+
+Verified:
+- `C:\Users\james\.config\opencode\AGENTS.md` loads into the live session and the two new rules take effect.
+
+
 ## 2026-11-08 — Fix agent halting, execution stalls, and tool timeouts
 
 Addressed repeated hangs where OpenCode and Claude Code would announce actions in text (e.g., "Now let me check the sizes...") and halt without executing tools, as well as command timeouts (120000 ms):

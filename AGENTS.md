@@ -71,6 +71,8 @@ Cautious over fast; minimize common LLM coding errors.
 - Minimal formatting; only when it clarifies.
 - Present fair perspectives on contested topics.
 - Verify time-sensitive claims with a tool/source.
+- Postamble: close every substantive reply with a short, precise summary of what changed and how it was verified. Name file paths, commands, and measured numbers. Do not restate the reasoning.
+- Skip the postamble when the reply is the requested output itself (deliverable text, file contents, code, a reformatted artifact): deliver the output and stop.
 
 ---
 
