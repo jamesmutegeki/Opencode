@@ -1,3 +1,47 @@
+## 2026-12-04 — Fix the multi-minute startup lag and make idle locations self-unload
+
+Two independent causes of opencode lagging, both measured and fixed.
+
+### 1. The git snapshot was walking the entire home profile (62.9 s per session)
+
+`C:\Users\james` is a git clone of this repo. Opencode resolves its git root by walking up from the working directory, so any session started in a folder under the home profile (Documents, Desktop, Downloads, ...) made the snapshot run `git ls-files --others --exclude-standard` over the whole profile. That is ~100 GB and 548,530 untracked files, including the `AppData`, `Local Settings` and `Application Data` junctions that re-expose AppData three times over. Measured directly:
+
+```
+git -C C:\Users\james ls-files --others --exclude-standard   ->  62.87 s, 548530 files
+```
+
+The walk also hit `AppData\Local\AMD\DxCache\*.bin` and died on `Permission denied`, so the snapshot never completed.
+
+**Fix:** the profile-wide ignore went into `C:\Users\james\.git\info\exclude`, not `.gitignore`. That file is local to the clone and is never committed. A `.gitignore` entry would have been wrong: this clone shares its remote with `~/.config/opencode`, so a committed `*` rule would have started ignoring everything in the real config repo as well. `C:\Users\james\.gitignore` is unchanged (`node_modules/`, `*.log`).
+
+After the fix the same command returns in 0.14 s and lists 2 files instead of 548,530. All 10 tracked files remain tracked, and the real config repo is unaffected.
+
+End-to-end effect on `opencode run`:
+
+| working directory | before | after |
+| --- | --- | --- |
+| new folder under the home profile | timed out at 180 s | 5.85 s |
+| `C:\Users\james\Documents` | timed out at 180 s | 4.94 s |
+| `D:\Projects general` | 4.66 s | 4.66 s |
+
+No `failed to capture snapshot` warning appears after the fix; the last one in the log predates it.
+
+### 2. Idle project locations kept their MCP servers forever
+
+The background service holds one set of MCP server processes per project location it has ever seen, and the four non-poolable local servers (playwright, chrome-devtools, duckdb, semantic-scholar) cannot be pooled because they use MCP SDK 1.x and cannot negotiate the 2026-07-28 revision pooling requires. Each new folder therefore added 4 permanent processes, ~230 MB.
+
+`experimental.location_idle_timeout` is the supported knob for this. Set to `10 minutes` in the global config, so a location with no session activity unloads its services and releases those processes instead of holding them until the service is restarted. Resolved value confirmed as `600000 millis`.
+
+### 3. GitHub PAT removed from a plaintext remote URL
+
+`C:\Users\james\.git\config` contained a `github_pat_...` token embedded in the `origin` URL:
+
+```
+https://git:github_pat_***@github.com/jamesmutegeki/Opencode.git
+```
+
+The remote is now the plain `https://github.com/jamesmutegeki/Opencode.git` URL, matching the config repo, and `git ls-remote origin` still authenticates (exit 0) through the credential manager. There is no `.git-credentials` file and no global `credential.helper`, so the token existed only in that URL. **The token should still be rotated**, since it was stored in plaintext and has been exposed.
+
 ## 2026-12-04 — Make the FCC proxy survive WSL idle shutdown
 
 The FCC proxy (free-claude-code on `http://127.0.0.1:8082`) kept dying even though its systemd unit was enabled and the user manager had linger enabled. Two causes, both fixed:

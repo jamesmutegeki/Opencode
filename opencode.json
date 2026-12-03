@@ -551,6 +551,11 @@
 
   "lsp": true,
   "plugins": [],
+
+  "experimental": {
+    "location_idle_timeout": "10 minutes"
+  },
+
   "providers": {
     "fcc": {
       "name": "Free Claude Code",
