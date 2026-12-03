@@ -1,7 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "build",
-  "model": "fcc/sonnet-4",
+  "model": "nvidia/minimaxai/minimax-m3.1-flash",
   "shell": "powershell",
 
   "permissions": [
@@ -477,7 +477,7 @@
     "servers": {
       "semantic-scholar": {
         "type": "local",
-        "command": ["npx", "-y", "@xbghc/semanticscholar-mcp"],
+        "command": ["node", "C:/Users/james/AppData/Roaming/npm/node_modules/@xbghc/semanticscholar-mcp/dist/index.js"],
         "environment": {
           "SEMANTIC_SCHOLAR_API_KEY": "{env:SEMANTIC_SCHOLAR_API_KEY}"
         },
@@ -485,7 +485,7 @@
       },
       "duckdb": {
         "type": "local",
-        "command": ["npx", "-y", "duckdb-mcp"],
+        "command": ["node", "C:/Users/james/AppData/Roaming/npm/node_modules/duckdb-mcp/dist/index.js"],
         "enabled": true
       }
     }
@@ -502,10 +502,16 @@
         "apiKey": "{env:FCC_API_KEY}"
       },
       "models": {
-        "sonnet-4": { "modelID": "claude-sonnet-4-20250514", "name": "Sonnet 4 (FCC)" },
-        "opus-4": { "modelID": "claude-opus-4-20250514", "name": "Opus 4 (FCC)" },
-        "haiku-4": { "modelID": "claude-haiku-4-20250514", "name": "Haiku 4 (FCC)" },
-        "fable-5": { "modelID": "claude-fable-5", "name": "Fable 5 (FCC)" }
+        "sonnet-4": { "modelID": "anthropic/opencode_zen/claude-sonnet-4-6", "name": "Sonnet 4.6 (FCC)" },
+        "sonnet-5": { "modelID": "anthropic/opencode_zen/claude-sonnet-5", "name": "Sonnet 5 (FCC)" },
+        "sonnet-5-5": { "modelID": "anthropic/opencode_zen/claude-sonnet-5-5", "name": "Sonnet 5.5 (FCC)" },
+        "opus-4": { "modelID": "anthropic/opencode_zen/claude-opus-4-8", "name": "Opus 4.8 (FCC)" },
+        "opus-5": { "modelID": "anthropic/opencode_zen/claude-opus-5", "name": "Opus 5 (FCC)" },
+        "opus-5-5": { "modelID": "anthropic/opencode_zen/claude-opus-5-5", "name": "Opus 5.5 (FCC)" },
+        "haiku-4-5": { "modelID": "anthropic/opencode_zen/claude-haiku-4-5", "name": "Haiku 4.5 (FCC)" },
+        "haiku-5-5": { "modelID": "anthropic/opencode_zen/claude-haiku-5-5", "name": "Haiku 5.5 (FCC)" },
+        "fable-5": { "modelID": "anthropic/opencode_zen/claude-fable-5", "name": "Fable 5 (FCC)" },
+        "fable-5-1": { "modelID": "anthropic/opencode_zen/claude-fable-5-1", "name": "Fable 5.1 (FCC)" }
       }
     }
   }

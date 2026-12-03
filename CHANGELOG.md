@@ -9,6 +9,21 @@ Verified:
 - `C:\Users\james\.config\opencode\AGENTS.md` loads into the live session and the two new rules take effect.
 
 
+## 2026-12-03 — Repair default model and MCP server startup in opencode.json
+
+1. **Default model**: switched from `fcc/sonnet-4` to `nvidia/minimaxai/minimax-m3.1-flash`. The `fcc` provider targets `http://127.0.0.1:8082/v1`, which had no listener, so each request retried 11 times over 84.4 s and then failed with ECONNREFUSED.
+2. **MCP launchers**: replaced `npx -y` with direct `node` invocations of globally installed packages (`@xbghc/semanticscholar-mcp`, `duckdb-mcp`), dropping two npm-resolution wrapper processes per server and the cold-start re-download.
+3. **FCC model list**: refreshed the `fcc` provider entries to the current `anthropic/opencode_zen/*` model IDs.
+
+Left deliberately unchanged:
+- The `fcc` provider block itself. It is functional again now that the FCC proxy runs as a supervised systemd service, so it was kept rather than deleted.
+
+Verified:
+- `opencode mcp list` reports apify, duckdb and semantic-scholar connected, with zero npx wrapper processes running.
+- `opencode run` against the new default returned OK in 4.15 s, 2.27 s and 41.13 s across three runs.
+- `duckdb-mcp` initializes under Node 26 and answers a tool call. It was installed with `--target=22.13.0` because DuckDB 1.4.4 publishes no prebuilt binary for the Node 26 ABI, and the binding is N-API so it loads regardless.
+
+
 ## 2026-11-08 — Fix agent halting, execution stalls, and tool timeouts
 
 Addressed repeated hangs where OpenCode and Claude Code would announce actions in text (e.g., "Now let me check the sizes...") and halt without executing tools, as well as command timeouts (120000 ms):
