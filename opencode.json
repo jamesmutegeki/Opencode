@@ -550,7 +550,10 @@
   },
 
   "lsp": true,
-  "plugins": [],
+  "plugins": [
+    "@firecrawl/opencode@1.4.0",
+    "opencode-antigravity-plugin@0.5.7"
+  ],
 
   "experimental": {
     "location_idle_timeout": "10 minutes"
@@ -575,6 +578,28 @@
         "haiku-5-5": { "modelID": "anthropic/opencode_zen/claude-haiku-5-5", "name": "Haiku 5.5 (FCC)" },
         "fable-5": { "modelID": "anthropic/opencode_zen/claude-fable-5", "name": "Fable 5 (FCC)" },
         "fable-5-1": { "modelID": "anthropic/opencode_zen/claude-fable-5-1", "name": "Fable 5.1 (FCC)" }
+      }
+    },
+    "ollama": {
+      "name": "Ollama (local)",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11434/v1"
+      },
+      "models": {
+        "mimo-v2.6-9b": {
+          "modelID": "mimo-v2.6:9b-q4_K_M",
+          "name": "MiMo v2.6 9B (local)",
+          "capabilities": {
+            "tools": true,
+            "reasoning": { "supported": true },
+            "input": ["text", "image"],
+            "output": ["text"]
+          },
+          "limit": {
+            "context": 32768,
+            "output": 4096
+          }
+        }
       }
     }
   }
