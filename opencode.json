@@ -185,6 +185,25 @@
         "workflow": true
       }
     },
+    "local": {
+      "description": "On-device coding agent for the local MiMo 9B model. Lean prompt: no MCP servers, no skills, no subagents.",
+      "mode": "primary",
+      "model": "ollama/mimo-v2.6-9b",
+      "permissions": [
+        { "action": "skill", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "semantic-scholar_*", "resource": "*", "effect": "deny" },
+        { "action": "duckdb_*", "resource": "*", "effect": "deny" },
+        { "action": "context7_*", "resource": "*", "effect": "deny" },
+        { "action": "firecrawl_*", "resource": "*", "effect": "deny" },
+        { "action": "exa_*", "resource": "*", "effect": "deny" },
+        { "action": "gh_grep_*", "resource": "*", "effect": "deny" },
+        { "action": "supabase_*", "resource": "*", "effect": "deny" },
+        { "action": "playwright_*", "resource": "*", "effect": "deny" },
+        { "action": "chrome-devtools_*", "resource": "*", "effect": "deny" },
+        { "action": "github_*", "resource": "*", "effect": "deny" }
+      ]
+    },
     "apify": {
       "description": "Apify specialist for web scraping, browser automation, and data extraction. Routes every Apify request to the right skill, MCP tool, or CLI workflow.",
       "mode": "subagent",
@@ -583,7 +602,9 @@
     "ollama": {
       "name": "Ollama (local)",
       "settings": {
-        "baseURL": "http://127.0.0.1:11434/v1"
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "headerTimeout": false,
+        "chunkTimeout": false
       },
       "models": {
         "mimo-v2.6-9b": {
