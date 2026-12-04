@@ -1,3 +1,52 @@
+## 2026-12-04 — Reclaim disk from unused packages and record the disk accounting
+
+**npm download cache cleared.** `npm cache clean --force`: 935.1 MB -> 1 MB.
+
+**11 unreferenced global npm plugin packages removed**, 1032 MB reclaimed. None of them was referenced by any config, plugin or tool; the only matches were `package-lock.json` entries. Opencode loads exactly four plugins, all from the local `plugins/` directory (`ecc`, `opencode-apify`, `opencode-firecrawl`, `opencode-tavily`).
+
+```
+opencode-adaptive-thinking     58.8 MB     opencode-plan-manager      75.9 MB
+opencode-agent-skills          431.8 MB     opencode-research-papers    54.3 MB
+opencode-autotitle             183.9 MB     opencode-semantic-anchors   57.0 MB
+opencode-background-agents      52.5 MB     opencode-sessions            4.8 MB
+opencode-browser                52.5 MB     opencode-workaholic          7.8 MB
+opencode-devcontainers          52.8 MB
+```
+
+The global npm tree went from 2786.2 MB to 1753.9 MB. `C:\Users\james\node_modules` and `~/.cache/opencode/npm` were already absent.
+
+**Redundant platform binary removed.** `@opencode/cli` ships both `cli-windows-x64` and `cli-windows-x64-baseline` as optional dependencies and copies one into `bin/opencode.exe`. The hash of `bin/opencode.exe` matches `cli-windows-x64`, so the `cli-windows-x64-baseline` copy (257.5 MB) was unused and was deleted. `opencode --version` and `opencode mcp list` verified afterwards.
+
+### Disk accounting
+
+C: free went from 79.97 GB at the start of the cleanup work to 71.03 GB. The movement is accounted for:
+
+| change | effect on C: |
+| --- | --- |
+| `pagefile.sys` auto-expanded from roughly 9 GB to 18 GB | -9 GB |
+| new `@opencode/cli` 2.4.4 binary in `bin/` | -0.26 GB |
+| npm download cache cleared | +0.92 GB |
+| 11 unused global plugin packages removed | +0.98 GB |
+| redundant `cli-windows-x64-baseline` removed | +0.25 GB |
+
+The pagefile is the bulk of it. Windows expanded it under the memory pressure of the earlier 65-process / 3.4 GB MCP explosion. It is system-managed (`AutomaticManagedPagefile: True`, no explicit `Win32_PageFileSetting`), with 8.2 GB of 15.3 GB RAM free and commit at 9.51 GB of a 33.33 GB limit now, so Windows will shrink it on its own; it is not forced down here because shrinking a pagefile under live load risks out-of-memory failures.
+
+The WSL virtual disk `ext4.vhdx` is 21,677 MB against 18 GB used inside the filesystem. The guest sees 1007 GB with 939 GB free, so the dynamic VHDX is near its high-water mark rather than holding reclaimable slack. Compacting it requires `wsl --shutdown` plus `diskpart compact vdisk` with elevation, and this session does not run elevated.
+
+### Final latency on 2.4.4
+
+`opencode run --model nvidia/minimaxai/minimax-m3.1-flash "Reply with exactly: OK"`:
+
+```
+warm  D:\Projects general       4.23 s
+cold  new folder (home)         5.46 s
+warm  new folder                3.17 s
+cold  Documents (home)          6.75 s
+cold  C:\Users\james           13.79 s
+```
+
+The home directory root is the slowest because it holds roughly 100 loose files and 20 top-level directories to snapshot and watch, but it is still an order of magnitude faster than the 180 s timeout it produced before the ignore fix.
+
 ## 2026-12-04 — Upgrade to 2.4.4 and remove dead plugins
 
 **Upgrade:** `@opencode/cli` 2.4.3 → 2.4.4 via `npm install -g @opencode/cli@2.4.4` (no leftover trash, `bin/opencode.exe` 266 MB → 257.5 MB, new SHA-256 prefix `09325DEC`). Relevant fixes in this patch:
