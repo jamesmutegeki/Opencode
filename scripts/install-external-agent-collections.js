@@ -14,7 +14,7 @@ const WSHOBSON_REVISION = 'e66c24f24d475dff3d34cc3042038b4003ced44e';
 const KARPATHY_REVISION = '2c606141936f1eeef17fa3043a72095b4765b9c2';
 
 function showHelp() {
-  console.log(`
+  return `
 Usage: node scripts/install-external-agent-collections.js [options]
 
 Install and update the W. Shobson agent collection and the Andrej Karpathy
@@ -25,7 +25,7 @@ Options:
   --home-dir <path>    Parent directory for source repositories (default: ~)
   --json               Emit machine-readable output
   --help, -h           Show this help
-`);
+`;
 }
 
 function parseArgs(argv) {
