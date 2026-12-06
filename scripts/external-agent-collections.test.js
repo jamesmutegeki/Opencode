@@ -780,6 +780,28 @@ test('ensurePinnedRepository rejects a checkout that resolves to another revisio
   );
 });
 
+test('runCli prints help without running the installer or reporting an error', () => {
+  const output = [];
+  const errors = [];
+  let installCalled = false;
+
+  const result = installer.runCli(['--help'], {
+    install: () => {
+      installCalled = true;
+      throw new Error('installer must not run for --help');
+    },
+    stdout: { log: (value) => output.push(value) },
+    stderr: { log: (value) => errors.push(value) },
+    setExitCode: () => {},
+  });
+
+  assert.equal(result, null);
+  assert.equal(installCalled, false);
+  assert.equal(output.length, 1);
+  assert.match(output[0], /Usage: node scripts\/install-external-agent-collections\.js/);
+  assert.deepEqual(errors, []);
+});
+
 test('runCli emits exactly one parseable JSON document in JSON mode', () => {
   assert.equal(typeof installer.runCli, 'function');
   if (typeof installer.runCli !== 'function') return;
