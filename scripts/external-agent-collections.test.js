@@ -490,7 +490,7 @@ test('installArtifacts rolls back published files when stale removal fails', (t)
     /injected stale removal failure/,
   );
   assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Body/);
-  assert.equal(fs.existsSync(staleSkill), true);
+  assert.equal(fs.lstatSync(staleSkill).isSymbolicLink(), true);
 });
 
 test('run captures child output without using a shell', (t) => {
@@ -632,4 +632,200 @@ test('runCli emits exactly one parseable JSON document in JSON mode', () => {
 
   assert.equal(output.length, 1);
   assert.deepEqual(JSON.parse(output[0]), report);
+});
+
+test('parseArgs accepts explicit paths and rejects invalid arguments', () => {
+  const options = installer.parseArgs([
+    '--config-dir',
+    'config path',
+    '--home-dir',
+    'home path',
+    '--json',
+  ]);
+
+  assert.equal(options.configDir, path.resolve('config path'));
+  assert.equal(options.homeDir, path.resolve('home path'));
+  assert.equal(options.json, true);
+  assert.throws(() => installer.parseArgs(['--config-dir']), /Missing value/);
+  assert.throws(() => installer.parseArgs(['--unknown']), /Unknown argument/);
+});
+
+test('assertFccModels accepts the required models and reports missing ones', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode fcc config-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const configPath = path.join(root, 'opencode.json');
+
+  fs.writeFileSync(configPath, JSON.stringify({
+    providers: {
+      fcc: {
+        models: {
+          'opus-4': {},
+          'sonnet-5': {},
+          'haiku-4-5': {},
+          'fable-5': {},
+        },
+      },
+    },
+  }));
+  assert.doesNotThrow(() => installer.assertFccModels(root));
+
+  fs.writeFileSync(configPath, JSON.stringify({ providers: { fcc: { models: {} } } }));
+  assert.throws(() => installer.assertFccModels(root), /missing required models/);
+});
+
+test('run reports a child failure with captured diagnostics', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode installer failure-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const scriptPath = path.join(root, 'failure.js');
+  fs.writeFileSync(scriptPath, "process.stderr.write('boom'); process.exit(2);");
+
+  assert.throws(
+    () => installer.run(process.execPath, [scriptPath], root),
+    /exit code 2: boom/,
+  );
+});
+
+test('ensureGenerationWorktree creates and verifies a revision-specific worktree', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode generation worktree-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repositoryPath = path.join(root, 'repository');
+  const worktreePath = path.join(root, 'worktree', `wshobson-${'a'.repeat(40)}`);
+  const calls = [];
+  const fakeRun = (command, args, cwd) => {
+    calls.push({ command, args, cwd });
+    return { stdout: `${'a'.repeat(40)}\n`, stderr: '' };
+  };
+
+  const result = installer.ensureGenerationWorktree(
+    repositoryPath,
+    worktreePath,
+    'a'.repeat(40),
+    { run: fakeRun, fileSystem: fs },
+  );
+
+  assert.equal(result.path, worktreePath);
+  assert.ok(calls.some((call) => call.args[0] === 'worktree' && call.args[1] === 'add'));
+  assert.ok(calls.every((call) => call.cwd === repositoryPath || call.cwd === worktreePath));
+});
+
+test('ensureGenerationWorktree replaces a worktree at the wrong revision', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode generation worktree-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repositoryPath = path.join(root, 'repository');
+  const worktreePath = path.join(root, 'worktree');
+  fs.mkdirSync(worktreePath, { recursive: true });
+  let revisionChecks = 0;
+  const fakeRun = () => {
+    revisionChecks += 1;
+    return {
+      stdout: `${revisionChecks === 1 ? 'b'.repeat(40) : 'a'.repeat(40)}\n`,
+      stderr: '',
+    };
+  };
+
+  installer.ensureGenerationWorktree(
+    repositoryPath,
+    worktreePath,
+    'a'.repeat(40),
+    { run: fakeRun, fileSystem: fs },
+  );
+
+  assert.equal(fs.existsSync(worktreePath), false);
+  assert.equal(revisionChecks, 3);
+});
+
+test('install pins both sources and installs from the isolated generation worktree', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode installer orchestration-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const configDir = path.join(root, 'config');
+  const homeDir = path.join(root, 'home');
+  fs.mkdirSync(path.join(configDir, 'agents'), { recursive: true });
+  fs.mkdirSync(path.join(homeDir, 'agents', '.git'), { recursive: true });
+  fs.mkdirSync(path.join(homeDir, 'andrej-karpathy-skills', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'opencode.json'), JSON.stringify({
+    providers: {
+      fcc: {
+        models: {
+          'opus-4': {},
+          'sonnet-5': {},
+          'haiku-4-5': {},
+          'fable-5': {},
+        },
+      },
+    },
+  }));
+
+  const calls = [];
+  const fakeRun = (command, args, cwd) => {
+    calls.push({ command, args, cwd });
+    if (args[0] === 'remote') {
+      const origin = cwd.endsWith('agents')
+        ? 'https://github.com/wshobson/agents.git'
+        : 'https://github.com/multica-ai/andrej-karpathy-skills.git';
+      return { stdout: `${origin}\n`, stderr: '' };
+    }
+    const revision = cwd.includes('andrej-karpathy-skills')
+      ? installer.KARPATHY_REVISION
+      : installer.WSHOBSON_REVISION;
+    if (args[0] === 'rev-parse') return { stdout: `${revision}\n`, stderr: '' };
+    return { stdout: '', stderr: '' };
+  };
+  let installOptions;
+  const report = installer.install(
+    { configDir, homeDir },
+    {
+      run: fakeRun,
+      fileSystem: fs,
+      installArtifacts: (options) => {
+        installOptions = options;
+        return {
+          installed: 4,
+          refreshed: 0,
+          removed: 0,
+          unchanged: 0,
+          artifacts: 4,
+          total: 4,
+          warnings: [],
+        };
+      },
+    },
+  );
+
+  assert.equal(report.revisions.wshobson, installer.WSHOBSON_REVISION);
+  assert.equal(report.revisions.karpathy, installer.KARPATHY_REVISION);
+  assert.ok(installOptions.wshobsonDir.includes(`wshobson-${installer.WSHOBSON_REVISION}`));
+  assert.equal(installOptions.karpathySkillDir, path.join(homeDir, 'andrej-karpathy-skills', 'skills', 'karpathy-guidelines'));
+  assert.ok(calls.some((call) => call.command === 'uv' && call.args.includes('tools/generate.py')));
+  assert.ok(calls.some((call) => call.command === 'uv' && call.args.includes('tools/validate_generated.py')));
+});
+
+test('runCli emits human-readable output and keeps errors off stdout', () => {
+  const output = [];
+  const errors = [];
+  const report = {
+    configDir: 'C:\\config path',
+    installed: 4,
+    refreshed: 1,
+    removed: 2,
+    unchanged: 3,
+  };
+
+  installer.runCli([], {
+    install: () => report,
+    stdout: { log: (value) => output.push(value) },
+    stderr: { log: (value) => errors.push(value) },
+  });
+  assert.equal(output.length, 2);
+  assert.match(output[1], /Installed: 4; refreshed: 1; removed: 2; unchanged: 3/);
+
+  installer.runCli([], {
+    install: () => {
+      throw new Error('expected failure');
+    },
+    stdout: { log: (value) => output.push(value) },
+    stderr: { log: (value) => errors.push(value) },
+    setExitCode: () => {},
+  });
+  assert.equal(output.length, 2);
+  assert.match(errors.at(-1), /expected failure/);
 });
