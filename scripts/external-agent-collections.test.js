@@ -115,6 +115,42 @@ test('installArtifacts installs hard-linked files and junction-linked skill dire
   assert.equal(fs.existsSync(fixture.manifestPath), true);
 });
 
+test('installArtifacts rejects legacy skill sources in a version 3 manifest', (t) => {
+  const fixture = makeFixture(t);
+  const legacyWshobsonDir = path.join(fixture.sourceDir, 'legacy-wshobson', '.opencode');
+  const legacySkillDir = path.join(legacyWshobsonDir, 'skills', 'example-skill');
+  const destination = path.join(fixture.configDir, 'skills', 'example-skill');
+  fs.mkdirSync(legacySkillDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(legacySkillDir, 'SKILL.md'),
+    '---\nname: example-skill\ndescription: Legacy skill\n---\n\nLegacy body.\n',
+  );
+  fs.symlinkSync(legacySkillDir, destination, 'junction');
+  fs.mkdirSync(path.dirname(fixture.manifestPath), { recursive: true });
+  fs.writeFileSync(
+    fixture.manifestPath,
+    `${JSON.stringify({
+      version: 3,
+      updatedAt: null,
+      artifacts: [
+        {
+          kind: 'junction',
+          category: 'skill',
+          source: legacySkillDir,
+          destination,
+        },
+      ],
+    }, null, 2)}\n`,
+  );
+
+  assert.throws(
+    () => installArtifacts({ ...fixture, legacyWshobsonDir }),
+    /skill source is outside the approved collections/,
+  );
+  assert.equal(fs.lstatSync(destination).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(destination), legacySkillDir);
+});
+
 test('installArtifacts refuses to overwrite an unmanaged destination', (t) => {
   const fixture = makeFixture(t);
   const agentDestination = path.join(fixture.configDir, 'agents', 'example-agent.md');
