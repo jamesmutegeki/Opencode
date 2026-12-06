@@ -99,7 +99,8 @@ test('installArtifacts installs hard-linked files and junction-linked skill dire
   assert.equal(report.removed, 0);
   assert.equal(report.refreshed, 0);
   assert.equal(report.unchanged, 0);
-  assert.equal(fs.readFileSync(agentDestination, 'utf8'), fs.readFileSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md'), 'utf8'));
+  assert.match(fs.readFileSync(agentDestination, 'utf8'), /^model: fcc\/sonnet-5$/m);
+  assert.match(fs.readFileSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md'), 'utf8'), /^model: anthropic\/claude-sonnet-5$/m);
   assert.equal(fs.readFileSync(commandDestination, 'utf8'), fs.readFileSync(path.join(fixture.wshobsonDir, 'commands', 'example-command.md'), 'utf8'));
   const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
   const managedAgent = manifest.artifacts.find((artifact) => artifact.category === 'agent');
