@@ -101,7 +101,10 @@ test('installArtifacts installs hard-linked files and junction-linked skill dire
   assert.equal(report.unchanged, 0);
   assert.equal(fs.readFileSync(agentDestination, 'utf8'), fs.readFileSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md'), 'utf8'));
   assert.equal(fs.readFileSync(commandDestination, 'utf8'), fs.readFileSync(path.join(fixture.wshobsonDir, 'commands', 'example-command.md'), 'utf8'));
-  assert.equal(fs.statSync(agentDestination).ino, fs.statSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md')).ino);
+  const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
+  const managedAgent = manifest.artifacts.find((artifact) => artifact.category === 'agent');
+  assert.notEqual(fs.statSync(agentDestination).ino, fs.statSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md')).ino);
+  assert.equal(fs.statSync(agentDestination).ino, fs.statSync(managedAgent.source).ino);
   assert.equal(fs.lstatSync(skillDestination).isSymbolicLink(), true);
   assert.equal(fs.lstatSync(karpathyDestination).isSymbolicLink(), true);
   assert.equal(
@@ -166,6 +169,20 @@ test('installArtifacts is idempotent', (t) => {
   assert.equal(report.removed, 0);
   assert.equal(report.refreshed, 0);
   assert.equal(report.unchanged, 4);
+});
+
+test('installArtifacts leaves an unchanged manifest byte-for-byte untouched', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const fixedTime = new Date('2024-01-02T03:04:05.000Z');
+  fs.utimesSync(fixture.manifestPath, fixedTime, fixedTime);
+  const originalBytes = fs.readFileSync(fixture.manifestPath);
+  const originalMtime = fs.statSync(fixture.manifestPath).mtimeMs;
+
+  installArtifacts(fixture);
+
+  assert.deepEqual(fs.readFileSync(fixture.manifestPath), originalBytes);
+  assert.equal(fs.statSync(fixture.manifestPath).mtimeMs, originalMtime);
 });
 
 test('installArtifacts rejects a manifest destination outside managed namespaces', (t) => {
@@ -243,12 +260,17 @@ test('installArtifacts preflights cross-volume hard links before changing destin
   fs.unlinkSync(agentSource);
   fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nNew agent\n');
 
+  let links = 0;
   const fileSystem = {
     ...fs,
-    linkSync() {
-      const error = new Error('cross-device link not permitted');
-      error.code = 'EXDEV';
-      throw error;
+    linkSync(source, destination) {
+      links += 1;
+      if (links === 2) {
+        const error = new Error('cross-device link not permitted');
+        error.code = 'EXDEV';
+        throw error;
+      }
+      return fs.linkSync(source, destination);
     },
   };
 
@@ -256,6 +278,7 @@ test('installArtifacts preflights cross-volume hard links before changing destin
     () => installArtifacts(fixture, { fileSystem }),
     /cross-device link not permitted/,
   );
+  assert.equal(links, 2);
   assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Body/);
   assert.equal(fs.readFileSync(fixture.manifestPath, 'utf8'), originalManifest);
 });
@@ -283,12 +306,12 @@ test('installArtifacts supports config and source paths containing spaces', (t) 
   assert.equal(fs.existsSync(path.join(fixture.configDir, 'skills', 'karpathy-guidelines')), true);
 });
 
-test('installArtifacts writes a version 2 manifest', (t) => {
+test('installArtifacts writes a version 3 manifest', (t) => {
   const fixture = makeFixture(t);
   installArtifacts(fixture);
 
   const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
-  assert.equal(manifest.version, 2);
+  assert.equal(manifest.version, 3);
   assert.equal(manifest.artifacts.length, 4);
   assert.ok(manifest.artifacts.every((artifact) => artifact.category));
 });
@@ -359,6 +382,114 @@ test('installArtifacts preserves rollback backups when restoration fails', (t) =
   assert.ok(
     fs.readdirSync(path.join(thrown.recoveryPath, 'backup')).some((entry) => entry.startsWith('example-agent.md-')),
   );
+});
+
+test('installArtifacts does not mutate installed files when the upstream source changes', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const agentDestination = path.join(fixture.configDir, 'agents', 'example-agent.md');
+  const agentSource = path.join(fixture.wshobsonDir, 'agents', 'example-agent.md');
+  const original = fs.readFileSync(agentDestination, 'utf8');
+
+  fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nChanged upstream\n');
+
+  assert.equal(fs.readFileSync(agentDestination, 'utf8'), original);
+});
+
+test('installArtifacts rejects unchanged destinations behind a junction parent', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const outsideSkills = path.join(fixture.root, 'outside-skills');
+  fs.renameSync(path.join(fixture.configDir, 'skills'), outsideSkills);
+  fs.symlinkSync(outsideSkills, path.join(fixture.configDir, 'skills'), 'junction');
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /reparse point|symbolic link/i,
+  );
+});
+
+test('installArtifacts refuses to delete a user file forged into the manifest', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const userFile = path.join(fixture.configDir, 'agents', 'user-agent.md');
+  const userContents = 'local user agent\n';
+  fs.writeFileSync(userFile, userContents);
+
+  const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
+  manifest.artifacts.push({
+    kind: 'file',
+    category: 'agent',
+    source: path.join(fixture.wshobsonDir, 'agents', 'example-agent.md'),
+    destination: userFile,
+    sha256: require('node:crypto').createHash('sha256').update(userContents).digest('hex'),
+  });
+  fs.writeFileSync(fixture.manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /Invalid external agent collection manifest/,
+  );
+  assert.equal(fs.readFileSync(userFile, 'utf8'), userContents);
+});
+
+test('installArtifacts rolls back published files when manifest persistence fails', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const originalManifest = fs.readFileSync(fixture.manifestPath, 'utf8');
+
+  const agentSource = path.join(fixture.wshobsonDir, 'agents', 'example-agent.md');
+  fs.unlinkSync(agentSource);
+  fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nNew agent\n');
+
+  const fileSystem = {
+    ...fs,
+    writeFileSync(destination, data, ...rest) {
+      if (typeof destination === 'number' && typeof data === 'string' && data.includes('"version"')) {
+        const error = new Error('injected manifest write failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      return fs.writeFileSync(destination, data, ...rest);
+    },
+  };
+
+  assert.throws(
+    () => installArtifacts(fixture, { fileSystem }),
+    /injected manifest write failure/,
+  );
+  assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Body/);
+  assert.equal(fs.readFileSync(fixture.manifestPath, 'utf8'), originalManifest);
+});
+
+test('installArtifacts rolls back published files when stale removal fails', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const staleSkill = path.join(fixture.configDir, 'skills', 'example-skill');
+  fs.rmSync(path.join(fixture.wshobsonDir, 'skills', 'example-skill'), { recursive: true, force: true });
+
+  const agentSource = path.join(fixture.wshobsonDir, 'agents', 'example-agent.md');
+  fs.unlinkSync(agentSource);
+  fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nNew agent\n');
+
+  const fileSystem = {
+    ...fs,
+    renameSync(source, destination) {
+      if (String(source) === staleSkill) {
+        const error = new Error('injected stale removal failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      return fs.renameSync(source, destination);
+    },
+  };
+
+  assert.throws(
+    () => installArtifacts(fixture, { fileSystem }),
+    /injected stale removal failure/,
+  );
+  assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Body/);
+  assert.equal(fs.existsSync(staleSkill), true);
 });
 
 test('run captures child output without using a shell', (t) => {
@@ -445,6 +576,36 @@ test('ensurePinnedRepository rejects an unexpected origin before mutating the ch
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0].args[0], 'remote');
+});
+
+test('ensurePinnedRepository rejects a checkout that resolves to another revision', (t) => {
+  assert.equal(typeof installer.ensurePinnedRepository, 'function');
+  if (typeof installer.ensurePinnedRepository !== 'function') return;
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode pinned repository-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repositoryPath = path.join(root, 'source repository');
+  fs.mkdirSync(path.join(repositoryPath, '.git'), { recursive: true });
+
+  const fakeRun = (command, args) => {
+    if (args[0] === 'remote') {
+      return { stdout: 'https://github.com/wshobson/agents.git\n', stderr: '' };
+    }
+    if (args[0] === 'rev-parse') {
+      return { stdout: `${'0'.repeat(40)}\n`, stderr: '' };
+    }
+    return { stdout: '', stderr: '' };
+  };
+
+  assert.throws(
+    () => installer.ensurePinnedRepository(
+      'https://github.com/wshobson/agents.git',
+      repositoryPath,
+      installer.WSHOBSON_REVISION,
+      { run: fakeRun, fileSystem: fs },
+    ),
+    /revision|commit/i,
+  );
 });
 
 test('runCli emits exactly one parseable JSON document in JSON mode', () => {
