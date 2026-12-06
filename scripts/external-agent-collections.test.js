@@ -10,9 +10,12 @@ const {
   installArtifacts,
   rewriteAgentModels,
 } = require('./lib/external-agent-collections');
+const installer = require('./install-external-agent-collections');
 
-function makeFixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-external-collections-'));
+function makeFixture(t, prefix = 'opencode-external-collections-') {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
   const configDir = path.join(root, 'config');
   const sourceDir = path.join(root, 'source');
   const karpathySkillDir = path.join(sourceDir, 'karpathy-skills', 'skills', 'karpathy-guidelines');
@@ -53,7 +56,7 @@ function makeFixture() {
   };
 }
 
-test('rewriteAgentModels maps generated Anthropic selectors to FCC selectors', () => {
+test('rewriteAgentModels maps only YAML frontmatter model values', () => {
   const source = [
     '---',
     'name: example-agent',
@@ -61,17 +64,29 @@ test('rewriteAgentModels maps generated Anthropic selectors to FCC selectors', (
     '---',
     '',
     'The body mentions anthropic/claude-sonnet-5 but must not be rewritten.',
+    '',
+    '```yaml',
+    'model: anthropic/claude-sonnet-5',
+    '```',
   ].join('\n');
 
   const result = rewriteAgentModels(source);
 
   assert.match(result, /^model: fcc\/sonnet-5$/m);
   assert.match(result, /body mentions anthropic\/claude-sonnet-5/);
-  assert.doesNotMatch(result, /^model: anthropic\//m);
+  assert.match(result, /```yaml\nmodel: anthropic\/claude-sonnet-5/);
 });
 
-test('installArtifacts installs hard-linked files and junction-linked skill directories', () => {
-  const fixture = makeFixture();
+test('rewriteAgentModels preserves quotes and trailing comments', () => {
+  const quoted = rewriteAgentModels('---\nmodel: "anthropic/claude-opus-4-8" # keep\n---\n');
+  const singleQuoted = rewriteAgentModels("---\nmodel: 'anthropic/claude-haiku-4-5'\n---\n");
+
+  assert.match(quoted, /^model: "fcc\/opus-4" # keep$/m);
+  assert.match(singleQuoted, /^model: 'fcc\/haiku-4-5'$/m);
+});
+
+test('installArtifacts installs hard-linked files and junction-linked skill directories', (t) => {
+  const fixture = makeFixture(t);
 
   const report = installArtifacts(fixture);
 
@@ -81,17 +96,23 @@ test('installArtifacts installs hard-linked files and junction-linked skill dire
   const karpathyDestination = path.join(fixture.configDir, 'skills', 'karpathy-guidelines');
 
   assert.equal(report.installed, 4);
+  assert.equal(report.removed, 0);
+  assert.equal(report.refreshed, 0);
+  assert.equal(report.unchanged, 0);
   assert.equal(fs.readFileSync(agentDestination, 'utf8'), fs.readFileSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md'), 'utf8'));
   assert.equal(fs.readFileSync(commandDestination, 'utf8'), fs.readFileSync(path.join(fixture.wshobsonDir, 'commands', 'example-command.md'), 'utf8'));
   assert.equal(fs.statSync(agentDestination).ino, fs.statSync(path.join(fixture.wshobsonDir, 'agents', 'example-agent.md')).ino);
   assert.equal(fs.lstatSync(skillDestination).isSymbolicLink(), true);
   assert.equal(fs.lstatSync(karpathyDestination).isSymbolicLink(), true);
-  assert.equal(fs.readFileSync(path.join(skillDestination, 'SKILL.md'), 'utf8'), '---');
+  assert.equal(
+    fs.readFileSync(path.join(skillDestination, 'SKILL.md'), 'utf8'),
+    fs.readFileSync(path.join(fixture.wshobsonDir, 'skills', 'example-skill', 'SKILL.md'), 'utf8'),
+  );
   assert.equal(fs.existsSync(fixture.manifestPath), true);
 });
 
-test('installArtifacts refuses to overwrite an unmanaged destination', () => {
-  const fixture = makeFixture();
+test('installArtifacts refuses to overwrite an unmanaged destination', (t) => {
+  const fixture = makeFixture(t);
   const agentDestination = path.join(fixture.configDir, 'agents', 'example-agent.md');
   fs.writeFileSync(agentDestination, 'local user agent\n');
 
@@ -102,8 +123,23 @@ test('installArtifacts refuses to overwrite an unmanaged destination', () => {
   assert.equal(fs.readFileSync(agentDestination, 'utf8'), 'local user agent\n');
 });
 
-test('installArtifacts removes stale managed artifacts and reinstalls current files', () => {
-  const fixture = makeFixture();
+test('installArtifacts refuses to delete a managed destination replaced by a user file', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+
+  const agentDestination = path.join(fixture.configDir, 'agents', 'example-agent.md');
+  fs.unlinkSync(agentDestination);
+  fs.writeFileSync(agentDestination, 'replacement user file\n');
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /no longer matches the managed artifact/,
+  );
+  assert.equal(fs.readFileSync(agentDestination, 'utf8'), 'replacement user file\n');
+});
+
+test('installArtifacts removes stale managed artifacts and reinstalls current files', (t) => {
+  const fixture = makeFixture(t);
   installArtifacts(fixture);
 
   const staleSkill = path.join(fixture.configDir, 'skills', 'example-skill');
@@ -118,4 +154,320 @@ test('installArtifacts removes stale managed artifacts and reinstalls current fi
   assert.equal(report.removed, 1);
   assert.equal(fs.existsSync(staleSkill), false);
   assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Updated/);
+});
+
+test('installArtifacts is idempotent', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+
+  const report = installArtifacts(fixture);
+
+  assert.equal(report.installed, 0);
+  assert.equal(report.removed, 0);
+  assert.equal(report.refreshed, 0);
+  assert.equal(report.unchanged, 4);
+});
+
+test('installArtifacts rejects a manifest destination outside managed namespaces', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+
+  const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
+  manifest.artifacts[0].destination = path.join(fixture.configDir, 'opencode.json');
+  fs.writeFileSync(fixture.manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /Invalid external agent collection manifest/,
+  );
+  assert.equal(fs.existsSync(path.join(fixture.configDir, 'opencode.json')), false);
+});
+
+test('installArtifacts rejects a malformed manifest without changing artifacts', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  fs.writeFileSync(fixture.manifestPath, '{not-json');
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /Invalid external agent collection manifest/,
+  );
+  assert.equal(fs.existsSync(path.join(fixture.configDir, 'agents', 'example-agent.md')), true);
+});
+
+test('installArtifacts rolls back published replacements when a publish step fails', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const originalManifest = fs.readFileSync(fixture.manifestPath, 'utf8');
+
+  const agentSource = path.join(fixture.wshobsonDir, 'agents', 'example-agent.md');
+  const commandSource = path.join(fixture.wshobsonDir, 'commands', 'example-command.md');
+  fs.unlinkSync(agentSource);
+  fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nNew agent\n');
+  fs.unlinkSync(commandSource);
+  fs.writeFileSync(commandSource, '---\ndescription: Example command\n---\n\nNew command\n');
+
+  let failed = false;
+  const fileSystem = {
+    ...fs,
+    renameSync(source, destination) {
+      if (
+        !failed &&
+        String(source).includes('.external-agent-collections-staging') &&
+        String(destination).endsWith('example-command.md')
+      ) {
+        failed = true;
+        const error = new Error('injected publish failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      return fs.renameSync(source, destination);
+    },
+  };
+
+  assert.throws(
+    () => installArtifacts(fixture, { fileSystem }),
+    /injected publish failure/,
+  );
+  assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Body/);
+  assert.match(fs.readFileSync(path.join(fixture.configDir, 'commands', 'example-command.md'), 'utf8'), /Run the example/);
+  assert.equal(fs.readFileSync(fixture.manifestPath, 'utf8'), originalManifest);
+});
+
+test('installArtifacts preflights cross-volume hard links before changing destinations', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+  const originalManifest = fs.readFileSync(fixture.manifestPath, 'utf8');
+
+  const agentSource = path.join(fixture.wshobsonDir, 'agents', 'example-agent.md');
+  fs.unlinkSync(agentSource);
+  fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nNew agent\n');
+
+  const fileSystem = {
+    ...fs,
+    linkSync() {
+      const error = new Error('cross-device link not permitted');
+      error.code = 'EXDEV';
+      throw error;
+    },
+  };
+
+  assert.throws(
+    () => installArtifacts(fixture, { fileSystem }),
+    /cross-device link not permitted/,
+  );
+  assert.match(fs.readFileSync(path.join(fixture.configDir, 'agents', 'example-agent.md'), 'utf8'), /Body/);
+  assert.equal(fs.readFileSync(fixture.manifestPath, 'utf8'), originalManifest);
+});
+
+test('installArtifacts rejects a junction used as a destination parent', (t) => {
+  const fixture = makeFixture(t);
+  const outsideSkills = path.join(fixture.root, 'outside-skills');
+  fs.mkdirSync(outsideSkills, { recursive: true });
+  fs.rmSync(path.join(fixture.configDir, 'skills'), { recursive: true, force: true });
+  fs.symlinkSync(outsideSkills, path.join(fixture.configDir, 'skills'), 'junction');
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /reparse point|symbolic link/i,
+  );
+  assert.equal(fs.readdirSync(outsideSkills).length, 0);
+});
+
+test('installArtifacts supports config and source paths containing spaces', (t) => {
+  const fixture = makeFixture(t, 'opencode external collections-');
+  const report = installArtifacts(fixture);
+
+  assert.equal(report.installed, 4);
+  assert.equal(fs.existsSync(path.join(fixture.configDir, 'agents', 'example-agent.md')), true);
+  assert.equal(fs.existsSync(path.join(fixture.configDir, 'skills', 'karpathy-guidelines')), true);
+});
+
+test('installArtifacts writes a version 2 manifest', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+
+  const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
+  assert.equal(manifest.version, 2);
+  assert.equal(manifest.artifacts.length, 4);
+  assert.ok(manifest.artifacts.every((artifact) => artifact.category));
+});
+
+test('installArtifacts rejects a manifest that remaps a managed source', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+
+  const otherSource = path.join(fixture.wshobsonDir, 'agents', 'other-agent.md');
+  fs.writeFileSync(otherSource, '---\nmodel: fcc/sonnet-5\n---\n\nOther\n');
+  const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
+  manifest.artifacts[0].source = otherSource;
+  fs.writeFileSync(fixture.manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  assert.throws(
+    () => installArtifacts(fixture),
+    /Invalid external agent collection manifest.*source/i,
+  );
+});
+
+test('installArtifacts preserves rollback backups when restoration fails', (t) => {
+  const fixture = makeFixture(t);
+  installArtifacts(fixture);
+
+  const agentSource = path.join(fixture.wshobsonDir, 'agents', 'example-agent.md');
+  const commandSource = path.join(fixture.wshobsonDir, 'commands', 'example-command.md');
+  fs.unlinkSync(agentSource);
+  fs.writeFileSync(agentSource, '---\nmodel: fcc/sonnet-5\n---\n\nNew agent\n');
+  fs.unlinkSync(commandSource);
+  fs.writeFileSync(commandSource, '---\ndescription: Example command\n---\n\nNew command\n');
+
+  const fileSystem = {
+    ...fs,
+    renameSync(source, destination) {
+      const sourceText = String(source);
+      const destinationText = String(destination);
+      if (
+        sourceText.includes('.external-agent-collections-staging') &&
+        destinationText.endsWith('example-command.md')
+      ) {
+        const error = new Error('injected publish failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      if (
+        sourceText.includes(path.join('backup', 'example-agent.md-')) &&
+        destinationText.endsWith('example-agent.md')
+      ) {
+        const error = new Error('injected rollback failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      return fs.renameSync(source, destination);
+    },
+  };
+
+  let thrown;
+  try {
+    installArtifacts(fixture, { fileSystem });
+  } catch (error) {
+    thrown = error;
+  }
+
+  assert.ok(thrown);
+  assert.match(thrown.message, /rollback/i);
+  assert.equal(typeof thrown.recoveryPath, 'string');
+  assert.equal(fs.existsSync(thrown.recoveryPath), true);
+  assert.ok(
+    fs.readdirSync(path.join(thrown.recoveryPath, 'backup')).some((entry) => entry.startsWith('example-agent.md-')),
+  );
+});
+
+test('run captures child output without using a shell', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode installer spaces-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const scriptPath = path.join(root, 'child script.js');
+  fs.writeFileSync(
+    scriptPath,
+    "process.stdout.write(JSON.stringify({ ok: true })); process.stderr.write('diagnostic');",
+  );
+
+  const result = installer.run(process.execPath, [scriptPath], root);
+
+  assert.equal(result.stdout, '{"ok":true}');
+  assert.equal(result.stderr, 'diagnostic');
+});
+
+test('installer pins both reviewed upstream revisions', () => {
+  assert.equal(installer.WSHOBSON_REVISION, 'e66c24f24d475dff3d34cc3042038b4003ced44e');
+  assert.equal(installer.KARPATHY_REVISION, '2c606141936f1eeef17fa3043a72095b4765b9c2');
+});
+
+test('ensurePinnedRepository verifies origin before fetching the pinned revision', (t) => {
+  assert.equal(typeof installer.ensurePinnedRepository, 'function');
+  if (typeof installer.ensurePinnedRepository !== 'function') return;
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode pinned repository-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repositoryPath = path.join(root, 'source repository');
+  fs.mkdirSync(path.join(repositoryPath, '.git'), { recursive: true });
+
+  const calls = [];
+  const fakeRun = (command, args, cwd) => {
+    calls.push({ command, args, cwd });
+    if (args[0] === 'remote') {
+      return { stdout: 'https://github.com/wshobson/agents.git\n', stderr: '' };
+    }
+    if (args[0] === 'status') {
+      return { stdout: '', stderr: '' };
+    }
+    if (args[0] === 'rev-parse') {
+      return { stdout: `${installer.WSHOBSON_REVISION}\n`, stderr: '' };
+    }
+    return { stdout: '', stderr: '' };
+  };
+
+  const result = installer.ensurePinnedRepository(
+    'https://github.com/wshobson/agents.git',
+    repositoryPath,
+    installer.WSHOBSON_REVISION,
+    { run: fakeRun, fileSystem: fs },
+  );
+
+  assert.equal(result.revision, installer.WSHOBSON_REVISION);
+  assert.equal(calls[0].args[0], 'remote');
+  assert.ok(calls.some((call) => call.args[0] === 'fetch' && call.args.includes(installer.WSHOBSON_REVISION)));
+  assert.ok(calls.some((call) => call.args[0] === 'checkout' && call.args.includes('FETCH_HEAD')));
+  assert.ok(calls.every((call) => call.cwd === repositoryPath || call.args[0] === 'init'));
+});
+
+test('ensurePinnedRepository rejects an unexpected origin before mutating the checkout', (t) => {
+  assert.equal(typeof installer.ensurePinnedRepository, 'function');
+  if (typeof installer.ensurePinnedRepository !== 'function') return;
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode pinned repository-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repositoryPath = path.join(root, 'source repository');
+  fs.mkdirSync(path.join(repositoryPath, '.git'), { recursive: true });
+
+  const calls = [];
+  const fakeRun = (command, args, cwd) => {
+    calls.push({ command, args, cwd });
+    return { stdout: 'https://github.com/untrusted/agents.git\n', stderr: '' };
+  };
+
+  assert.throws(
+    () => installer.ensurePinnedRepository(
+      'https://github.com/wshobson/agents.git',
+      repositoryPath,
+      installer.WSHOBSON_REVISION,
+      { run: fakeRun, fileSystem: fs },
+    ),
+    /origin/i,
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args[0], 'remote');
+});
+
+test('runCli emits exactly one parseable JSON document in JSON mode', () => {
+  assert.equal(typeof installer.runCli, 'function');
+  if (typeof installer.runCli !== 'function') return;
+
+  const output = [];
+  const report = {
+    configDir: 'C:\\config path',
+    installed: 4,
+    refreshed: 0,
+    unchanged: 0,
+    removed: 0,
+    artifacts: 4,
+    total: 4,
+    warnings: [],
+  };
+
+  installer.runCli(['--json'], {
+    install: () => report,
+    stdout: { log: (value) => output.push(value) },
+  });
+
+  assert.equal(output.length, 1);
+  assert.deepEqual(JSON.parse(output[0]), report);
 });
