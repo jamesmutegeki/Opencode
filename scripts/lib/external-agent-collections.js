@@ -88,13 +88,16 @@ function inferCategory(destination, configDir) {
   return null;
 }
 
-function buildRoots(configDir, wshobsonDir, karpathySkillDir) {
+function buildRoots(configDir, wshobsonDir, karpathySkillDir, legacyWshobsonDir = null) {
   const managedRoot = path.join(configDir, 'cache', 'external-agent-collections', 'artifacts');
   return {
     agents: path.join(wshobsonDir, 'agents'),
     commands: path.join(wshobsonDir, 'commands'),
     skills: path.join(wshobsonDir, 'skills'),
     karpathySkillDir,
+    legacyAgents: legacyWshobsonDir ? path.join(legacyWshobsonDir, 'agents') : null,
+    legacyCommands: legacyWshobsonDir ? path.join(legacyWshobsonDir, 'commands') : null,
+    legacySkills: legacyWshobsonDir ? path.join(legacyWshobsonDir, 'skills') : null,
     managedAgents: path.join(managedRoot, 'agents'),
     managedCommands: path.join(managedRoot, 'commands'),
   };
@@ -127,12 +130,15 @@ function validateArtifact(artifact, configDir, roots, manifestVersion = MANIFEST
     }
 
     const upstreamRoot = artifact.category === 'agent' ? roots.agents : roots.commands;
+    const legacyUpstreamRoot = artifact.category === 'agent' ? roots.legacyAgents : roots.legacyCommands;
     const managedRoot = artifact.category === 'agent' ? roots.managedAgents : roots.managedCommands;
     const destinationRoot = path.join(configDir, artifact.category === 'agent' ? 'agents' : 'commands');
 
     if (manifestVersion === 1) {
       upstreamSource = source;
-      if (!isDirectChild(source, upstreamRoot)) {
+      const isCurrentSource = isDirectChild(source, upstreamRoot);
+      const isLegacySource = legacyUpstreamRoot && isDirectChild(source, legacyUpstreamRoot);
+      if (!isCurrentSource && !isLegacySource) {
         manifestError(`${artifact.category} source is outside its collection: ${source}`);
       }
     } else {
@@ -166,8 +172,12 @@ function validateArtifact(artifact, configDir, roots, manifestVersion = MANIFEST
   } else {
     if (artifact.kind !== 'junction') manifestError('skill artifacts must be junctions');
     const isWshobsonSkill = isDirectChild(source, roots.skills);
+    const isApprovedLegacySkill =
+      manifestVersion === 1 &&
+      roots.legacySkills !== null &&
+      isDirectChild(source, roots.legacySkills);
     const isKarpathySkill = pathKey(source) === pathKey(roots.karpathySkillDir);
-    if (!isWshobsonSkill && !isKarpathySkill) {
+    if (!isWshobsonSkill && !isApprovedLegacySkill && !isKarpathySkill) {
       manifestError(`skill source is outside the approved collections: ${source}`);
     }
     if (!isDirectChild(destination, path.join(configDir, 'skills'))) {
@@ -456,8 +466,8 @@ function canRemainUnchanged(fileSystem, previous, next, destination) {
   );
 }
 
-function collectArtifacts(fileSystem, { configDir, wshobsonDir, karpathySkillDir }) {
-  const roots = buildRoots(configDir, wshobsonDir, karpathySkillDir);
+function collectArtifacts(fileSystem, { configDir, wshobsonDir, karpathySkillDir, legacyWshobsonDir }) {
+  const roots = buildRoots(configDir, wshobsonDir, karpathySkillDir, legacyWshobsonDir);
 
   for (const directory of [roots.agents, roots.commands, roots.skills, roots.karpathySkillDir]) {
     if (!fileSystem.existsSync(directory)) {
@@ -587,6 +597,7 @@ function installArtifacts(options, dependencies = {}) {
     configDir,
     wshobsonDir,
     karpathySkillDir,
+    legacyWshobsonDir = null,
     manifestPath = path.join(configDir, 'cache', 'external-agent-collections.json'),
   } = options;
 
@@ -598,6 +609,7 @@ function installArtifacts(options, dependencies = {}) {
     configDir: resolvedConfigDir,
     wshobsonDir,
     karpathySkillDir,
+    legacyWshobsonDir,
   });
 
   for (const artifact of nextArtifacts) {

@@ -255,6 +255,7 @@ function install(options, dependencies = {}) {
   const report = installArtifactsFunction({
     configDir: options.configDir,
     wshobsonDir: path.join(generationWorktree.path, '.opencode'),
+    legacyWshobsonDir: path.join(wshobsonRepository, '.opencode'),
     karpathySkillDir: path.join(karpathyRepository, 'skills', 'karpathy-guidelines'),
   });
 

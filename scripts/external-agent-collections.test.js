@@ -56,6 +56,67 @@ function makeFixture(t, prefix = 'opencode-external-collections-') {
   };
 }
 
+function makeVersion1MigrationFixture(t) {
+  const fixture = makeFixture(t);
+  const legacyWshobsonDir = path.join(fixture.sourceDir, 'legacy-wshobson', '.opencode');
+  fs.mkdirSync(path.join(legacyWshobsonDir, 'agents'), { recursive: true });
+  fs.mkdirSync(path.join(legacyWshobsonDir, 'commands'), { recursive: true });
+  fs.mkdirSync(path.join(legacyWshobsonDir, 'skills', 'example-skill'), { recursive: true });
+  fs.copyFileSync(
+    path.join(fixture.wshobsonDir, 'agents', 'example-agent.md'),
+    path.join(legacyWshobsonDir, 'agents', 'example-agent.md'),
+  );
+  fs.copyFileSync(
+    path.join(fixture.wshobsonDir, 'commands', 'example-command.md'),
+    path.join(legacyWshobsonDir, 'commands', 'example-command.md'),
+  );
+  fs.copyFileSync(
+    path.join(fixture.wshobsonDir, 'skills', 'example-skill', 'SKILL.md'),
+    path.join(legacyWshobsonDir, 'skills', 'example-skill', 'SKILL.md'),
+  );
+
+  const legacyArtifacts = [
+    {
+      kind: 'file',
+      category: 'agent',
+      source: path.join(legacyWshobsonDir, 'agents', 'example-agent.md'),
+      destination: path.join(fixture.configDir, 'agents', 'example-agent.md'),
+    },
+    {
+      kind: 'file',
+      category: 'command',
+      source: path.join(legacyWshobsonDir, 'commands', 'example-command.md'),
+      destination: path.join(fixture.configDir, 'commands', 'example-command.md'),
+    },
+    {
+      kind: 'junction',
+      category: 'skill',
+      source: path.join(legacyWshobsonDir, 'skills', 'example-skill'),
+      destination: path.join(fixture.configDir, 'skills', 'example-skill'),
+    },
+    {
+      kind: 'junction',
+      category: 'skill',
+      source: fixture.karpathySkillDir,
+      destination: path.join(fixture.configDir, 'skills', 'karpathy-guidelines'),
+    },
+  ];
+  fs.mkdirSync(path.dirname(fixture.manifestPath), { recursive: true });
+  fs.writeFileSync(
+    fixture.manifestPath,
+    `${JSON.stringify({ version: 1, updatedAt: null, artifacts: legacyArtifacts }, null, 2)}\n`,
+  );
+  for (const artifact of legacyArtifacts) {
+    if (artifact.kind === 'file') {
+      fs.linkSync(artifact.source, artifact.destination);
+    } else {
+      fs.symlinkSync(artifact.source, artifact.destination, 'junction');
+    }
+  }
+
+  return { ...fixture, legacyWshobsonDir, legacyArtifacts };
+}
+
 test('rewriteAgentModels maps only YAML frontmatter model values', () => {
   const source = [
     '---',
@@ -149,6 +210,80 @@ test('installArtifacts rejects legacy skill sources in a version 3 manifest', (t
   );
   assert.equal(fs.lstatSync(destination).isSymbolicLink(), true);
   assert.equal(fs.readlinkSync(destination), legacySkillDir);
+});
+
+test('installArtifacts migrates a version 1 manifest from the legacy checkout', (t) => {
+  const fixture = makeVersion1MigrationFixture(t);
+
+  const report = installArtifacts(fixture);
+
+  assert.equal(report.installed, 0);
+  assert.equal(report.removed, 0);
+  assert.equal(report.refreshed, 3);
+  assert.equal(report.unchanged, 1);
+  const manifest = JSON.parse(fs.readFileSync(fixture.manifestPath, 'utf8'));
+  assert.equal(manifest.version, 3);
+  assert.equal(manifest.artifacts.length, 4);
+
+  const byDestination = new Map(
+    manifest.artifacts.map((artifact) => [path.basename(artifact.destination), artifact]),
+  );
+  const agent = byDestination.get('example-agent.md');
+  const command = byDestination.get('example-command.md');
+  const skill = byDestination.get('example-skill');
+  assert.equal(fs.statSync(agent.destination).ino, fs.statSync(agent.source).ino);
+  assert.equal(fs.statSync(command.destination).ino, fs.statSync(command.source).ino);
+  assert.equal(fs.readlinkSync(skill.destination), path.join(fixture.wshobsonDir, 'skills', 'example-skill'));
+  assert.ok(agent.upstreamSource.startsWith(path.join(fixture.wshobsonDir, 'agents')));
+  assert.ok(command.upstreamSource.startsWith(path.join(fixture.wshobsonDir, 'commands')));
+  assert.equal(
+    manifest.artifacts.some((artifact) => JSON.stringify(artifact).includes(fixture.legacyWshobsonDir)),
+    false,
+  );
+
+  const secondReport = installArtifacts(fixture);
+  assert.equal(secondReport.installed, 0);
+  assert.equal(secondReport.refreshed, 0);
+  assert.equal(secondReport.removed, 0);
+  assert.equal(secondReport.unchanged, 4);
+});
+
+test('installArtifacts restores a version 1 manifest when migration publishing fails', (t) => {
+  const fixture = makeVersion1MigrationFixture(t);
+  const originalManifest = fs.readFileSync(fixture.manifestPath);
+  const fileSystem = {
+    ...fs,
+    renameSync(source, destination) {
+      if (
+        String(source).includes(path.join('new', '0001-example-command.md')) &&
+        String(destination).endsWith('example-command.md')
+      ) {
+        const error = new Error('injected migration publish failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      return fs.renameSync(source, destination);
+    },
+  };
+
+  assert.throws(
+    () => installArtifacts(fixture, { fileSystem }),
+    /injected migration publish failure/,
+  );
+
+  assert.deepEqual(fs.readFileSync(fixture.manifestPath), originalManifest);
+  assert.equal(
+    fs.statSync(path.join(fixture.configDir, 'agents', 'example-agent.md')).ino,
+    fs.statSync(path.join(fixture.legacyWshobsonDir, 'agents', 'example-agent.md')).ino,
+  );
+  assert.equal(
+    fs.statSync(path.join(fixture.configDir, 'commands', 'example-command.md')).ino,
+    fs.statSync(path.join(fixture.legacyWshobsonDir, 'commands', 'example-command.md')).ino,
+  );
+  assert.equal(
+    fs.readlinkSync(path.join(fixture.configDir, 'skills', 'example-skill')),
+    path.join(fixture.legacyWshobsonDir, 'skills', 'example-skill'),
+  );
 });
 
 test('installArtifacts refuses to overwrite an unmanaged destination', (t) => {
@@ -827,6 +962,7 @@ test('install pins both sources and installs from the isolated generation worktr
     },
   );
 
+  assert.equal(installOptions.legacyWshobsonDir, path.join(homeDir, 'agents', '.opencode'));
   assert.equal(report.revisions.wshobson, installer.WSHOBSON_REVISION);
   assert.equal(report.revisions.karpathy, installer.KARPATHY_REVISION);
   assert.ok(installOptions.wshobsonDir.includes(`wshobson-${installer.WSHOBSON_REVISION}`));
