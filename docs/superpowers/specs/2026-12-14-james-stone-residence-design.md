@@ -4,7 +4,7 @@ Status: Approved by James on December 14, 2026.
 
 ## Context
 
-The James Stone Residence site will live in `D:\projects\residence`. The directory contains a local Claude settings file and no application code, dependency manifest, source tree, or Git repository. The implementation will therefore start with a clean Vite, React, and TypeScript project while preserving the existing `.claude` directory.
+The James Stone Residence site will live in `D:\projects\residence`. When planning began, the directory contained a local Claude settings file and no application code, dependency manifest, source tree, or Git repository. The approved specification is now tracked in the project's initial Git commit. The implementation will start with a clean Vite, React, and TypeScript project while preserving the existing `.claude` directory.
 
 The visual source is the public `Stone House Scroll Hero - Villa Film` component on 21st.dev. James approved a faithful reconstruction from that public reference. The source component itself is available to 21st.dev account holders, so the implementation will reproduce the observable behavior and use the reference's public CDN assets rather than copying unavailable source code.
 
