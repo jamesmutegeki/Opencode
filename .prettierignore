@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.playwright/
+.firecrawl/
+.claude/
+docs/superpowers/specs/
+package-lock.json
