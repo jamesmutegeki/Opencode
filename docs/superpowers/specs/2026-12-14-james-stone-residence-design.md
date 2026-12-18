@@ -42,7 +42,7 @@ Reference preview: <https://cdn.21st.dev/systra-tools/stone-house-scroll-hero/de
 
 ## Asset inventory
 
-All remote media remains on `cdn.21st.dev`. The README will list these URLs and note that the site depends on that host.
+All remote media remains on `cdn.21st.dev`. The README records this dependency, and `src/lib/residence-data.ts` contains the full URL inventory.
 
 ### Film
 

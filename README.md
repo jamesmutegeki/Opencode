@@ -1,143 +1,116 @@
 # James Stone Residence
 
-A scroll-driven cinematic website for a private coastal residence. Built with React, TypeScript, Tailwind CSS, and Framer Motion.
+A single-page residence site built around a scroll-scrubbed film, an optional ambient soundtrack, and a sticky four-room gallery.
 
-## Overview
+The page uses React, TypeScript, Tailwind CSS, shadcn/ui, and Framer Motion. It follows the approved design in [`docs/superpowers/specs/2026-12-14-james-stone-residence-design.md`](docs/superpowers/specs/2026-12-14-james-stone-residence-design.md).
 
-This project recreates the Stone House Scroll Hero experience from 21st.dev as a complete, accessible single-page application. The site features:
+## What the site includes
 
-- **Scroll-scrubbed film hero** — A 780svh desktop (620svh mobile) scroll sequence that drives a 19.85-second film through 4 thematic chapters
-- **Ambient soundscape** — 5 looping audio layers with crossfades, low-pass filtering, and intermittent bird calls
-- **Property introduction** — A responsive fact grid describing the residence
-- **Residence gallery** — A sticky four-room sequence (Steps, Main Room, Terrace, Pool) with live region updates
-- **Inquiry dialog** — Accessible form with Zod validation and local-only confirmation
+- A 780svh desktop hero and a 620svh mobile hero that scrub a 19.85-second film through four chapters.
+- An opt-in Web Audio mix with five loops, two intermittent calls, a filtered interior transition, and an interior cue.
+- A responsive property introduction and four-column fact grid.
+- A sticky gallery for Steps, Main room, Terrace, and Pool, with polite announcements for the active room.
+- A validated `Ask about dates` dialog that confirms locally without sending or storing form data.
+- A held still and static gallery for visitors who prefer reduced motion.
 
-## Tech Stack
+## Stack
 
-- **Framework**: React 19 + TypeScript 6 + Vite 8
-- **Styling**: Tailwind CSS 4 + shadcn/ui primitives
-- **Animation**: Framer Motion 15 (scroll-driven animations, spring physics)
-- **Forms**: React Hook Form + Zod 4 validation
-- **Icons**: Lucide React
-- **Fonts**: Geist Variable (via @fontsource-variable)
-- **Testing**: Vitest + React Testing Library (unit/component), Playwright (E2E)
-- **Linting**: ESLint + TypeScript ESLint + Prettier
+- React 19, TypeScript 6, and Vite 8
+- Tailwind CSS 4 and shadcn/ui primitives
+- Framer Motion for scroll-linked motion
+- React Hook Form and Zod for the inquiry form
+- Lucide React for icons
+- Albert Sans for body copy and Instrument Serif for display text
+- Vitest, React Testing Library, Playwright, and Axe for verification
 
-## Project Structure
+## Run it locally
 
-```
-src/
-├── components/
-│   ├── residence/          # Residence feature components
-│   │   ├── stone-house-scroll-hero.tsx   # Main scroll-driven hero
-│   │   ├── residence-gallery.tsx         # Sticky room gallery
-│   │   ├── property-intro.tsx            # Property fact grid
-│   │   ├── inquiry-dialog.tsx            # Inquiry form dialog
-│   │   └── residence-scroll-hero.module.css
-│   └── ui/                 # shadcn/ui reusable primitives
-│       ├── button.tsx
-│       ├── dialog.tsx
-│       ├── form.tsx
-│       ├── input.tsx
-│       ├── label.tsx
-│       └── textarea.tsx
-├── lib/
-│   ├── residence-data.ts   # Content & asset URLs
-│   ├── scroll-timeline.ts  # Scroll/timeline utilities
-│   └── utils.ts            # cn() helper
-├── pages/
-│   └── home-page.tsx       # Main page composition
-├── test/
-│   └── setup.ts            # Vitest setup (matchMedia polyfill)
-├── main.tsx                # App entry point
-└── index.css               # Global styles + Tailwind
-```
-
-## Design Decisions
-
-### shadcn/ui in `src/components/ui`
-
-Reusable UI primitives live under `src/components/ui` following shadcn conventions. This separates project-editable primitives from the residence feature components in `src/components/residence`. The `@/*` path alias (configured in `tsconfig.json` and `vite.config.ts`) enables clean imports like `@/components/ui/button`.
-
-### Asset Strategy
-
-All media assets remain on `cdn.21st.dev`:
-- Film: MP4 + WebM sources, poster, reduced-motion still
-- 4 residence stills (WebP)
-- 8 audio layers (MP3): 5 loops, 2 intermittent calls, 1 interior cue
-
-This keeps the repository lightweight but introduces a runtime dependency on that CDN.
-
-### Accessibility
-
-- Semantic landmarks (`main`, `footer`, `section[aria-labelledby]`, `section[aria-label]`)
-- `prefers-reduced-motion` replaces scroll sequence with static frame
-- Audio never autoplays; requires explicit user action
-- Focus management in dialog; `aria-live="polite"` for room descriptions
-- Keyboard-operable controls with visible focus states
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 20+
-- npm 10+
-
-### Installation
+Use Node.js 20.19+ or 22.12+.
 
 ```bash
 npm install
+npm run dev
 ```
 
-### Development
+Vite prints the local URL, normally `http://localhost:5173`.
+
+## Commands
 
 ```bash
-npm run dev          # Start Vite dev server
-npm run build        # Production build (typecheck + Vite build)
-npm run preview      # Preview production build locally
+npm run dev             # Start the development server
+npm run build           # Type-check and build the static site
+npm run preview         # Serve the production build locally
+npm run lint            # Lint application and test sources
+npm run typecheck       # Run the TypeScript project check
+npm run test            # Run unit and component tests
+npm run test:coverage   # Run tests with the 80% coverage gates
+npm run test:e2e        # Build, then run Playwright tests
+npm run test:e2e:ui     # Open the Playwright test runner
+npm run format          # Format the application sources with Prettier
+npm run format:check    # Check application formatting without writing files
+npm run verify          # Run lint, type-check, coverage, build, and E2E checks
 ```
 
-### Testing
+## Project structure
 
-```bash
-npm run test         # Unit/component tests (Vitest)
-npm run test:watch   # Watch mode
-npm run test:coverage # With coverage report
-npm run test:e2e     # End-to-end tests (Playwright)
-npm run test:e2e:ui  # Playwright UI mode
+```text
+src/
+├── components/
+│   ├── residence/
+│   │   ├── inquiry-dialog.tsx
+│   │   ├── property-intro.tsx
+│   │   ├── residence-gallery.tsx
+│   │   ├── sound-toggle.tsx
+│   │   ├── stone-house-scroll-hero.tsx
+│   │   └── *.module.css
+│   └── ui/                  # shadcn/ui primitives
+├── lib/
+│   ├── grain.ts             # Generated film-grain tile
+│   ├── inquiry-schema.ts    # Zod inquiry validation
+│   ├── residence-audio.ts   # Web Audio graph and lifecycle
+│   ├── residence-data.ts    # Content and media URLs
+│   ├── scroll-timeline.ts   # Film, copy, and room timelines
+│   └── use-reduced-motion.ts
+├── pages/
+│   └── home-page.tsx
+├── test/
+│   └── setup.ts
+├── index.css
+└── main.tsx
 ```
 
-### Code Quality
+### shadcn/ui placement
 
-```bash
-npm run lint         # ESLint (max-warnings 0)
-npm run typecheck    # TypeScript build check
-npm run format       # Prettier write
-npm run format:check # Prettier check
-npm run verify       # Full pipeline: lint + typecheck + test + build + e2e
-```
+Reusable shadcn/ui primitives live in `src/components/ui`. Residence-specific components live in `src/components/residence`. The folder split keeps editable UI primitives distinct from the site's own components.
 
-## Acceptance Criteria
+The `@/*` alias is configured in `tsconfig.json` and `vite.config.ts`. It maps the project root to `src`, so imports can use paths such as `@/components/ui/button` and `@/lib/residence-data`.
 
-- Site presents "James Stone Residence" with generic coastal copy
-- Scrolling scrubs film through full sequence with readable staged copy
-- Sound control is keyboard-operable, starts only after user action, follows reference mix
-- Four residence rooms advance in sticky stage with active descriptions
-- "Ask about dates" opens accessible, validated inquiry dialog with local-only confirmation
-- Usable reduced-motion experience and narrow-screen layout
-- No inquiry data transmitted or stored
-- All lint, typecheck, test, build, and e2e checks pass
+## Media
+
+The film, still images, and soundtrack are served from `cdn.21st.dev`. The site keeps the supplied MP4 and WebM sources, poster, reduced-motion still, four room images, five ambient loops, two intermittent calls, and the interior cue.
+
+This avoids copying large media files into the repository, but the deployed site depends on that CDN. If the URLs change, update the media constants in `src/lib/residence-data.ts`; the components do not need to change.
+
+## Inquiry data
+
+The inquiry form is a front-end demonstration. Zod validates the fields in the browser, and React displays any errors beside the relevant controls. A valid form switches to a local confirmation view.
+
+The release has no server endpoint, database, or account system. Submitted values are not transmitted or written to browser storage.
+
+## Accessibility
+
+- The page uses landmarks, ordered headings, descriptive image alternatives, and visible keyboard focus.
+- The inquiry dialog traps focus, labels each control, reports validation errors, and restores focus when it closes.
+- The gallery identifies the current room with `aria-current="step"` and announces its description with `aria-live="polite"`.
+- Sound remains off until the visitor starts it.
+- Reduced-motion visitors receive a static hero and room gallery.
+- Playwright runs Axe checks in desktop and mobile Chromium projects.
 
 ## Deployment
 
-The production build outputs to `dist/` as a static site. Deploy to any static host (Vercel, Netlify, Cloudflare Pages, GitHub Pages, etc.):
+`npm run build` writes the static site to `dist/`. Deploy that directory to any static host. The host only needs to serve `index.html` and the files under `dist/assets`.
 
-```bash
-npm run build
-# Deploy dist/ folder
-```
-
-Ensure the host serves `index.html` for all routes (SPA fallback).
+The production build is a client-only application, so it does not need server-side runtime configuration or secrets.
 
 ## License
 
