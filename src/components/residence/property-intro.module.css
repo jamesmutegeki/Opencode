@@ -1,0 +1,135 @@
+.propertyIntro {
+  --property-edge: clamp(20px, 3.4vw, 64px);
+  padding: clamp(110px, 18svh, 220px) var(--property-edge) clamp(120px, 20svh, 240px);
+  background: #11100d;
+  color: #f5efe6;
+}
+
+.introGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: clamp(36px, 6vw, 100px);
+  align-items: end;
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.eyebrow {
+  margin: 0 0 26px;
+  color: rgb(245 239 230 / 50%);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.18em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.title {
+  max-width: 15ch;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: clamp(44px, 5.2vw, 78px);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.026em;
+}
+
+.description {
+  max-width: 36ch;
+  margin: 0;
+  color: rgb(245 239 230 / 58%);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 56px clamp(28px, 4vw, 80px);
+  max-width: 1320px;
+  margin: clamp(110px, 18svh, 220px) auto 0;
+}
+
+.fact {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.fact svg {
+  display: block;
+  margin-bottom: 14px;
+  color: rgb(245 239 230 / 40%);
+  transition:
+    color 400ms ease,
+    transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fact dt {
+  color: rgb(245 239 230 / 50%);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transition: color 400ms ease;
+}
+
+.fact dd {
+  max-width: 24ch;
+  margin: 0;
+  color: rgb(245 239 230 / 76%);
+  font-size: clamp(16px, 1.15vw, 19px);
+  font-weight: 400;
+  line-height: 1.45;
+  transition:
+    color 400ms ease,
+    font-weight 450ms ease;
+}
+
+.fact:hover svg {
+  color: #f5efe6;
+  transform: translateY(-3px);
+}
+
+.fact:hover dt {
+  color: rgb(245 239 230 / 72%);
+}
+
+.fact:hover dd {
+  color: #f5efe6;
+  font-weight: 520;
+}
+
+@media (max-width: 900px) {
+  .introGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .eyebrow {
+    margin-bottom: 18px;
+  }
+
+  .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 52px 28px;
+    margin-top: 90px;
+  }
+}
+
+@media (max-width: 560px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 44px;
+  }
+
+  .fact {
+    grid-template-columns: 34px minmax(0, 1fr);
+    column-gap: 14px;
+  }
+
+  .fact svg {
+    grid-row: span 2;
+    margin: 1px 0 0;
+  }
+}

@@ -1,112 +1,176 @@
 "use client";
 
+import {
+  motion,
+  useMotionValueEvent,
+  useScroll,
+  useSpring,
+  useTransform,
+  type MotionValue,
+} from "framer-motion";
 import * as React from "react";
-import { motion, useScroll, useTransform, MotionValue } from "framer-motion";
-import { RESIDENCE_ROOMS } from "@/lib/residence-data";
 
-function RoomItem({
-  room,
-  y,
-  opacity,
-}: {
-  room: (typeof RESIDENCE_ROOMS)[0];
-  y: MotionValue<number>;
-  opacity: MotionValue<number>;
-}) {
+import { RESIDENCE_ROOMS } from "@/lib/residence-data";
+import { clamp, nearestRoomIndex, smoothstep } from "@/lib/scroll-timeline";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
+import styles from "./residence-gallery.module.css";
+
+const GALLERY_ID = "stone-house-details";
+const ROOM_COUNT = RESIDENCE_ROOMS.length;
+
+type Room = (typeof RESIDENCE_ROOMS)[number];
+
+function sheetRise(step: number, roomIndex: number): number {
+  if (roomIndex <= 0) return 1;
+  return smoothstep(clamp((step - (roomIndex - 1) - 0.22) / 0.6, 0, 1));
+}
+
+function StaticGallery() {
   return (
-    <motion.div
-      className="absolute inset-0"
-      style={{ y, opacity }}
-      initial={false}
+    <section
+      id={GALLERY_ID}
+      data-testid="static-residence-gallery"
+      className={styles.staticGallery}
+      aria-labelledby="static-gallery-heading"
     >
-      <img
+      <p id="static-gallery-heading" className={styles.eyebrow}>
+        The residence
+      </p>
+      <div className={styles.staticGrid}>
+        {RESIDENCE_ROOMS.map((room) => (
+          <figure key={room.name} className={styles.staticFigure}>
+            <img
+              src={room.image}
+              alt={room.alt}
+              loading="lazy"
+              decoding="async"
+              className={styles.staticImage}
+            />
+            <figcaption className={styles.staticCaption}>
+              <h2>{room.name}</h2>
+              <p>{room.description}</p>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function RoomSheet({
+  room,
+  roomIndex,
+  step,
+}: {
+  room: Room;
+  roomIndex: number;
+  step: MotionValue<number>;
+}) {
+  const isLast = roomIndex === ROOM_COUNT - 1;
+  const sheetY = useTransform(step, (value) => {
+    const rise = sheetRise(value, roomIndex);
+    const nextRise = isLast ? 0 : sheetRise(value, roomIndex + 1);
+    return `${((1 - rise) * 100 - nextRise * 14).toFixed(3)}%`;
+  });
+  const imageY = useTransform(step, (value) => {
+    const rise = sheetRise(value, roomIndex);
+    return `${(-(1 - rise) * 68).toFixed(3)}%`;
+  });
+  const imageScale = useTransform(step, (value) => {
+    const rise = sheetRise(value, roomIndex);
+    return 1.1 - rise * 0.1;
+  });
+  const shadowOpacity = useTransform(step, (value) => {
+    if (isLast) return 0;
+    return sheetRise(value, roomIndex + 1) * 0.55;
+  });
+
+  return (
+    <motion.div className={styles.sheet} style={{ y: sheetY, zIndex: roomIndex }}>
+      <motion.img
         src={room.image}
         alt={room.alt}
-        className="w-full h-full object-cover"
         loading="lazy"
         decoding="async"
+        className={styles.sheetImage}
+        style={{ y: imageY, scale: imageScale }}
+      />
+      <motion.span
+        className={styles.sheetShadow}
+        style={{ opacity: shadowOpacity }}
+        aria-hidden="true"
       />
     </motion.div>
   );
 }
 
-function ResidenceGallery() {
-  const containerRef = React.useRef<HTMLDivElement>(null);
+function ScrollGallery() {
+  const containerRef = React.useRef<HTMLElement>(null);
+  const [activeRoom, setActiveRoom] = React.useState(0);
+
   const { scrollYProgress } = useScroll({
     target: containerRef,
-    offset: ["start end", "end start"],
+    offset: ["start start", "end end"],
   });
+  const smoothedProgress = useSpring(scrollYProgress, {
+    stiffness: 170,
+    damping: 32,
+    mass: 0.4,
+    restDelta: 0.0004,
+  });
+  const step = useTransform(smoothedProgress, (progress) => progress * (ROOM_COUNT - 1));
 
-  const roomCount = 4;
-
-  const y0 = useTransform(scrollYProgress, [0 - 0.2, 0, 0 + 0.2], [100, 0, -100]);
-  const y1 = useTransform(scrollYProgress, [1 / 3 - 0.2, 1 / 3, 1 / 3 + 0.2], [100, 0, -100]);
-  const y2 = useTransform(scrollYProgress, [2 / 3 - 0.2, 2 / 3, 2 / 3 + 0.2], [100, 0, -100]);
-  const y3 = useTransform(scrollYProgress, [1 - 0.2, 1, 1 + 0.2], [100, 0, -100]);
-
-  const opacity0 = useTransform(scrollYProgress, [0 - 0.15, 0, 0 + 0.15], [0, 1, 0]);
-  const opacity1 = useTransform(scrollYProgress, [1 / 3 - 0.15, 1 / 3, 1 / 3 + 0.15], [0, 1, 0]);
-  const opacity2 = useTransform(scrollYProgress, [2 / 3 - 0.15, 2 / 3, 2 / 3 + 0.15], [0, 1, 0]);
-  const opacity3 = useTransform(scrollYProgress, [1 - 0.15, 1, 1 + 0.15], [0, 1, 0]);
-
-  const yValues: MotionValue<number>[] = [y0, y1, y2, y3];
-  const opacityValues: MotionValue<number>[] = [opacity0, opacity1, opacity2, opacity3];
-
-  const [activeRoom, setActiveRoom] = React.useState(0);
-  const activeIndexRef = React.useRef(0);
-
-  React.useEffect(() => {
-    const unsub = scrollYProgress.on("change", (v) => {
-      const index = Math.min(Math.floor(v * (roomCount - 1) + 0.5), roomCount - 1);
-      if (index !== activeIndexRef.current) {
-        activeIndexRef.current = index;
-      }
-    });
-    return unsub;
-  }, [scrollYProgress, roomCount]);
-
-  React.useEffect(() => {
-    const timer = setInterval(() => {
-      setActiveRoom(activeIndexRef.current);
-    }, 50);
-    return () => clearInterval(timer);
-  }, []);
+  useMotionValueEvent(scrollYProgress, "change", (progress) => {
+    const nextRoom = nearestRoomIndex(progress, ROOM_COUNT);
+    setActiveRoom((current) => (current === nextRoom ? current : nextRoom));
+  });
 
   return (
     <section
       ref={containerRef}
-      className="relative w-full"
-      style={{ height: "400vh" }}
-      aria-label="Residence gallery"
+      id={GALLERY_ID}
+      data-testid="scroll-residence-gallery"
+      className={styles.scrollGallery}
+      aria-labelledby="scroll-gallery-heading"
+      tabIndex={-1}
     >
-      <div className="sticky top-0 h-screen w-full flex" style={{ zIndex: 10 }}>
-        <div className="relative w-1/2 h-full" aria-hidden="true">
-          {RESIDENCE_ROOMS.map((room, i) => (
-            <RoomItem
-              key={room.name}
-              room={room}
-              y={yValues[i]}
-              opacity={opacityValues[i]}
-            />
+      <div className={styles.stage}>
+        <div className={styles.windowPane}>
+          {RESIDENCE_ROOMS.map((room, roomIndex) => (
+            <RoomSheet key={room.name} room={room} roomIndex={roomIndex} step={step} />
           ))}
         </div>
 
-        <div className="w-1/2 h-full flex items-center justify-center p-12" style={{ zIndex: 20 }}>
-          <div className="max-w-md" role="region" aria-live="polite" aria-label="Room description">
-            <motion.h2
-              className="font-heading text-2xl md:text-3xl font-medium tracking-tight"
-              animate={{ opacity: [0, 1, 0], y: [20, 0, -20] }}
-              transition={{ duration: 0.4 }}
-            >
-              {RESIDENCE_ROOMS[activeRoom].name}
-            </motion.h2>
-            <motion.p
-              className="mt-4 text-muted-foreground leading-relaxed"
-              animate={{ opacity: [0, 1, 0], y: [10, 0, -10] }}
-              transition={{ duration: 0.4, delay: 0.1 }}
-            >
-              {RESIDENCE_ROOMS[activeRoom].description}
-            </motion.p>
+        <div className={styles.index}>
+          <p id="scroll-gallery-heading" className={styles.eyebrow}>
+            The residence
+          </p>
+          <ol className={styles.names} aria-label="Residence rooms">
+            {RESIDENCE_ROOMS.map((room, roomIndex) => {
+              const isActive = roomIndex === activeRoom;
+              return (
+                <li
+                  key={room.name}
+                  className={styles.name}
+                  data-active={isActive}
+                  aria-current={isActive ? "step" : undefined}
+                >
+                  <small>0{roomIndex + 1}</small>
+                  <h2>{room.name}</h2>
+                </li>
+              );
+            })}
+          </ol>
+          <div className={styles.description} role="status" aria-live="polite" aria-atomic="false">
+            {RESIDENCE_ROOMS.map((room, roomIndex) => (
+              <p
+                key={room.name}
+                data-active={roomIndex === activeRoom}
+                aria-hidden={roomIndex !== activeRoom}
+              >
+                {room.description}
+              </p>
+            ))}
           </div>
         </div>
       </div>
@@ -114,4 +178,7 @@ function ResidenceGallery() {
   );
 }
 
-export { ResidenceGallery };
+export function ResidenceGallery() {
+  const reducedMotion = useReducedMotion();
+  return reducedMotion ? <StaticGallery /> : <ScrollGallery />;
+}

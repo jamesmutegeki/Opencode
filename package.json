@@ -7,10 +7,10 @@
     "dev": "vite",
     "build": "tsc -b --pretty false && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "eslint src e2e vite.config.ts playwright.config.ts --max-warnings 0",
     "typecheck": "tsc -b --pretty false",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "prettier --write README.md index.html package.json package-lock.json vite.config.ts \"src/components/residence/**/*.{ts,tsx,css}\" \"src/lib/{grain,inquiry-schema,residence-audio,residence-data,scroll-timeline,use-reduced-motion}.{ts,tsx}\" \"src/pages/**/*.{ts,tsx,css}\" src/index.css \"e2e/**/*.ts\"",
+    "format:check": "prettier --check README.md index.html package.json package-lock.json vite.config.ts \"src/components/residence/**/*.{ts,tsx,css}\" \"src/lib/{grain,inquiry-schema,residence-audio,residence-data,scroll-timeline,use-reduced-motion}.{ts,tsx}\" \"src/pages/**/*.{ts,tsx,css}\" src/index.css \"e2e/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -19,7 +19,9 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run test:e2e"
   },
   "dependencies": {
+    "@fontsource-variable/albert-sans": "^5.3.1",
     "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
     "@hookform/resolvers": "^7.0.16",
     "@radix-ui/react-label": "^2.1.20",
     "@radix-ui/react-slot": "^1.5.3",

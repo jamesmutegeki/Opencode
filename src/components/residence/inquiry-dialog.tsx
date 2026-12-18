@@ -1,78 +1,78 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Calendar, Check } from "lucide-react";
 import * as React from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { X, Calendar, Loader2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogTrigger,
+  DialogClose,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from "@/components/ui/form";
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { inquirySchema, type InquiryFormData } from "@/lib/inquiry-schema";
 
-const inquirySchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
-  arrival: z.string().min(1, "Arrival date is required"),
-  departure: z.string().min(1, "Departure date is required"),
-  guests: z.coerce.number().min(1, "At least 1 guest").max(20, "Maximum 20 guests"),
-  notes: z.string().optional(),
-}).refine((data) => new Date(data.departure) > new Date(data.arrival), {
-  message: "Departure must be after arrival",
-  path: ["departure"],
-});
+const resolver = zodResolver(inquirySchema);
 
-type InquiryFormData = z.infer<typeof inquirySchema>;
+const DEFAULT_VALUES: InquiryFormData = {
+  name: "",
+  email: "",
+  arrival: "",
+  departure: "",
+  guests: 1,
+  notes: "",
+};
 
-const resolver = zodResolver(inquirySchema) as import("react-hook-form").Resolver<InquiryFormData>;
-
-interface InquiryDialogProps {
-  onSubmit?: (data: InquiryFormData) => void;
+function getTodayValue(): string {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
+export function InquiryDialog() {
   const [isConfirmed, setIsConfirmed] = React.useState(false);
-  const [mounted] = React.useState(true);
-
+  const confirmationTitleRef = React.useRef<HTMLHeadingElement>(null);
   const form = useForm<InquiryFormData>({
     resolver,
-    defaultValues: {
-      name: "",
-      email: "",
-      arrival: "",
-      departure: "",
-      guests: 1,
-      notes: "",
-    },
+    defaultValues: DEFAULT_VALUES,
+    shouldFocusError: true,
   });
 
-  const handleSubmit = async (data: InquiryFormData) => {
-    setIsSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    setIsSubmitting(false);
-    setIsConfirmed(true);
-    onSubmit?.(data);
-  };
+  React.useEffect(() => {
+    if (isConfirmed) confirmationTitleRef.current?.focus();
+  }, [isConfirmed]);
 
-  const resetForm = () => {
-    form.reset();
+  const resetDialog = React.useCallback(() => {
+    form.reset(DEFAULT_VALUES);
     setIsConfirmed(false);
-  };
+  }, [form]);
 
-  if (!mounted) return null;
+  const handleSubmit = () => {
+    form.reset(DEFAULT_VALUES);
+    setIsConfirmed(true);
+  };
 
   return (
-    <Dialog onOpenChange={(open) => !open && resetForm()}>
+    <Dialog onOpenChange={(open) => !open && resetDialog()}>
       <DialogTrigger asChild>
         <Button variant="outline" size="lg" className="gap-2">
           <Calendar className="size-4" aria-hidden="true" />
@@ -80,29 +80,39 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg p-0">
         {isConfirmed ? (
-          <div className="flex flex-col items-center text-center p-6">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
-              <X className="h-6 w-6 text-green-600 dark:text-green-400" strokeWidth={2.5} aria-hidden="true" />
+          <div className="flex flex-col items-center px-8 py-10 text-center">
+            <div className="bg-primary/10 text-primary mb-5 flex size-12 items-center justify-center rounded-full">
+              <Check className="size-6" aria-hidden="true" />
             </div>
-            <DialogTitle className="text-xl">Inquiry received</DialogTitle>
-            <DialogDescription className="mt-2 max-w-sm">
-              Thank you for your interest. This demonstration does not send your inquiry.
+            <DialogTitle
+              ref={confirmationTitleRef}
+              tabIndex={-1}
+              className="font-heading focus:ring-ring/50 focus:ring-offset-background text-2xl focus:ring-3 focus:ring-offset-2"
+            >
+              Dates noted
+            </DialogTitle>
+            <DialogDescription className="mt-3 max-w-sm text-base leading-relaxed">
+              This demonstration does not send your inquiry. Nothing was transmitted or stored.
             </DialogDescription>
-            <DialogFooter className="w-full justify-center mt-4">
-              <Button variant="outline" onClick={resetForm}>
-                Close
-              </Button>
+            <DialogFooter className="mt-7 w-full justify-center border-0 bg-transparent p-0">
+              <DialogClose asChild>
+                <Button variant="outline">Close</Button>
+              </DialogClose>
             </DialogFooter>
           </div>
         ) : (
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
+            <form
+              onSubmit={form.handleSubmit(handleSubmit)}
+              className="space-y-6 p-6 sm:p-8"
+              noValidate
+            >
               <DialogHeader>
-                <DialogTitle>Inquire about dates</DialogTitle>
-                <DialogDescription>
-                  Share your planned stay and we will get back to you.
+                <DialogTitle className="font-heading text-2xl">Ask about dates</DialogTitle>
+                <DialogDescription className="text-base leading-relaxed">
+                  Tell us when you plan to visit. This demo keeps every answer on this device.
                 </DialogDescription>
               </DialogHeader>
 
@@ -113,14 +123,9 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                   <FormItem>
                     <FormLabel>Name</FormLabel>
                     <FormControl>
-                      <Input
-                        placeholder="Your name"
-                        {...field}
-                        aria-invalid={!!form.formState.errors.name}
-                        aria-describedby={form.formState.errors.name ? undefined : "name-description"}
-                      />
+                      <Input autoComplete="name" placeholder="Your name" {...field} />
                     </FormControl>
-                    <FormDescription id="name-description">Full name</FormDescription>
+                    <FormDescription>Full name</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -135,19 +140,18 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                     <FormControl>
                       <Input
                         type="email"
+                        autoComplete="email"
                         placeholder="you@example.com"
                         {...field}
-                        aria-invalid={!!form.formState.errors.email}
-                        aria-describedby={form.formState.errors.email ? undefined : "email-description"}
                       />
                     </FormControl>
-                    <FormDescription id="email-description">We will reply to this address</FormDescription>
+                    <FormDescription>Email address for this demonstration</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-5 sm:grid-cols-2">
                 <FormField
                   control={form.control}
                   name="arrival"
@@ -155,12 +159,7 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                     <FormItem>
                       <FormLabel>Arrival date</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          {...field}
-                          aria-invalid={!!form.formState.errors.arrival}
-                          min={new Date().toISOString().split("T")[0]}
-                        />
+                        <Input type="date" min={getTodayValue()} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -174,12 +173,7 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                     <FormItem>
                       <FormLabel>Departure date</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          {...field}
-                          aria-invalid={!!form.formState.errors.departure}
-                          min={new Date().toISOString().split("T")[0]}
-                        />
+                        <Input type="date" min={getTodayValue()} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -199,13 +193,11 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                         min="1"
                         max="20"
                         {...field}
-                        aria-invalid={!!form.formState.errors.guests}
-                        aria-describedby={form.formState.errors.guests ? undefined : "guests-description"}
                         value={field.value?.toString() ?? ""}
-                        onChange={(e) => field.onChange(e.target.valueAsNumber)}
+                        onChange={(event) => field.onChange(event.target.valueAsNumber)}
                       />
                     </FormControl>
-                    <FormDescription id="guests-description">Between 1 and 20</FormDescription>
+                    <FormDescription>Between 1 and 20</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -219,9 +211,9 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                     <FormLabel>Notes</FormLabel>
                     <FormControl>
                       <Textarea
-                        placeholder="Special requests, accessibility needs, etc."
-                        {...field}
+                        placeholder="Anything the house should know about your stay"
                         rows={3}
+                        {...field}
                       />
                     </FormControl>
                     <FormDescription>Optional</FormDescription>
@@ -230,20 +222,15 @@ export function InquiryDialog({ onSubmit }: InquiryDialogProps) {
                 )}
               />
 
-              <DialogFooter className="flex-col sm:flex-row gap-3 w-full">
-                <Button type="submit" disabled={isSubmitting} className="w-full sm:w-auto">
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                      Submitting...
-                    </>
-                  ) : (
-                    "Submit inquiry"
-                  )}
+              <DialogFooter className="w-full gap-3 border-0 bg-transparent p-0 sm:justify-end">
+                <Button type="submit" className="w-full sm:w-auto">
+                  Check availability
                 </Button>
-                <Button type="button" variant="outline" onClick={resetForm} className="w-full sm:w-auto">
-                  Cancel
-                </Button>
+                <DialogClose asChild>
+                  <Button type="button" variant="outline" className="w-full sm:w-auto">
+                    Cancel
+                  </Button>
+                </DialogClose>
               </DialogFooter>
             </form>
           </Form>

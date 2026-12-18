@@ -1,0 +1,54 @@
+.skipLink {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: #f5efe6;
+  color: #16140f;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 20px));
+}
+
+.skipLink:focus-visible {
+  outline: 2px solid #f5efe6;
+  outline-offset: 3px;
+  transform: translateY(0);
+}
+
+.footer {
+  padding: clamp(100px, 18svh, 220px) 20px;
+  border-top: 1px solid rgb(245 239 230 / 10%);
+  background: #11100d;
+  color: #f5efe6;
+}
+
+.footerInner {
+  width: min(100%, 880px);
+  margin: 0 auto;
+  text-align: center;
+}
+
+.footerHeading {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: clamp(52px, 8vw, 104px);
+  font-weight: 400;
+  line-height: 0.98;
+  letter-spacing: -0.026em;
+}
+
+.footerStatement {
+  max-width: 36ch;
+  margin: 28px auto 0;
+  color: rgb(245 239 230 / 62%);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.action {
+  margin-top: 48px;
+}

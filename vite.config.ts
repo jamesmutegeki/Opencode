@@ -20,17 +20,12 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json-summary"],
       thresholds: {
-        lines: 50,
-        branches: 15,
-        functions: 40,
-        statements: 45,
+        lines: 80,
+        branches: 80,
+        functions: 80,
+        statements: 80,
       },
-      exclude: [
-        "src/components/ui/**",
-        "src/test/**",
-        "src/main.tsx",
-        "src/vite-env.d.ts",
-      ],
+      exclude: ["src/components/ui/**", "src/test/**", "src/main.tsx", "src/vite-env.d.ts"],
     },
   },
 });

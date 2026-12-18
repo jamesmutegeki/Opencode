@@ -1,424 +1,535 @@
 "use client";
 
-import * as React from "react";
-import { motion, useMotionValue, useSpring, useScroll, useTransform } from "framer-motion";
-import { Volume2, VolumeX } from "lucide-react";
-import styles from "./residence-scroll-hero.module.css";
 import {
+  motion,
+  useMotionValueEvent,
+  useScroll,
+  useTransform,
+  type MotionValue,
+} from "framer-motion";
+import { ArrowDownRight } from "lucide-react";
+import * as React from "react";
+
+import { SoundToggle, type SoundStatus } from "@/components/residence/sound-toggle";
+import { createGrainTile, type GrainTile } from "@/lib/grain";
+import {
+  createResidenceAudio,
+  type ResidenceAudioEngine,
+  type ResidenceAudioStatus,
+} from "@/lib/residence-audio";
+import {
+  AUDIO_ASSETS,
   BRAND,
-  RESIDENCE_LABEL,
-  LOCATION_LABEL,
-  OPENING_LINE,
   CLOSING_LINE,
   CLOSING_STATEMENT,
-  CHAPTERS,
   FILM,
-  AUDIO_LAYERS,
+  LOCATION_LABEL,
+  OPENING_LINE,
+  RESIDENCE_LABEL,
 } from "@/lib/residence-data";
 import {
-  progressToTime,
-  isReducedMotion,
-  createReducedMotionObserver,
+  copyStateFromProgress,
   createIntersectionObserver,
   createVisibilityObserver,
+  filmTimeFromProgress,
+  soundMixFromTime,
 } from "@/lib/scroll-timeline";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
+import styles from "./residence-scroll-hero.module.css";
+
+const DETAILS_ID = "stone-house-details";
+const FILM_TIME_TOLERANCE_SECONDS = 0.04;
+
+function isSoundControlDisabled(status: SoundStatus): boolean {
+  return status === "loading" || status === "unavailable";
+}
+
+function soundStatusFromEngine(status: ResidenceAudioStatus): SoundStatus {
+  if (status === "enabling") return "loading";
+  if (status === "enabled") return "on";
+  if (status === "unavailable" || status === "error" || status === "disposed") {
+    return "unavailable";
+  }
+  return "off";
+}
+
+function isAudioActive(inViewport: boolean, documentVisible: boolean): boolean {
+  return inViewport && documentVisible;
+}
+
+function syncVideoTime(video: HTMLVideoElement | null, time: number): void {
+  if (!video) return;
+  if (video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+  if (video.seeking) return;
+  if (Math.abs(video.currentTime - time) <= FILM_TIME_TOLERANCE_SECONDS) return;
+  video.currentTime = time;
+}
+
+function ReducedMotionHero() {
+  return (
+    <section className={styles.reducedMotionHero} aria-labelledby="residence-hero-heading">
+      <img
+        data-testid="reduced-motion-still"
+        className={styles.reducedMotionImage}
+        src={FILM.reducedMotionStill}
+        alt="Stone residence and infinity pool overlooking a green coastal landscape"
+      />
+      <div className={styles.reducedMotionOverlay} aria-hidden="true" />
+      <div className={styles.reducedMotionContent}>
+        <p className={styles.reducedMotionBrand}>{BRAND}</p>
+        <h1 id="residence-hero-heading" className={styles.reducedMotionHeading}>
+          {OPENING_LINE}
+        </h1>
+        <p className={styles.reducedMotionClosing}>{CLOSING_LINE}</p>
+        <p className={styles.reducedMotionStatement}>{CLOSING_STATEMENT}</p>
+        <a className={styles.exploreLink} href={`#${DETAILS_ID}`}>
+          <span>Explore the house</span>
+          <ArrowDownRight size={18} strokeWidth={1.5} aria-hidden="true" />
+        </a>
+      </div>
+    </section>
+  );
+}
+
+interface HeroMediaProps {
+  filmFailed: boolean;
+  grain: GrainTile | null;
+  onFilmError: () => void;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+}
+
+function HeroMedia({ filmFailed, grain, onFilmError, videoRef }: HeroMediaProps) {
+  return (
+    <div className={styles.mediaLayer}>
+      <video
+        ref={videoRef}
+        data-testid="residence-film"
+        className={`${styles.video} ${filmFailed ? styles.videoFailed : ""}`}
+        poster={FILM.poster}
+        playsInline
+        muted
+        preload="metadata"
+        aria-label="A camera flight over a coastal stone residence and its infinity pool"
+        onError={onFilmError}
+      >
+        <source src={FILM.mp4} type="video/mp4" />
+        <source src={FILM.webm} type="video/webm" />
+      </video>
+      <img
+        data-testid="residence-poster"
+        src={FILM.poster}
+        alt=""
+        className={`${styles.poster} ${filmFailed ? styles.posterVisible : ""}`}
+        aria-hidden="true"
+      />
+      <div
+        className={styles.grain}
+        style={
+          grain
+            ? {
+                backgroundImage: `url("${grain.url}")`,
+                backgroundSize: `${grain.size}px ${grain.size}px`,
+              }
+            : undefined
+        }
+        aria-hidden="true"
+      />
+      <div className={styles.gradientOverlay} aria-hidden="true" />
+    </div>
+  );
+}
+
+function HeroLabels({ scrollYProgress }: { scrollYProgress: MotionValue<number> }) {
+  const copyState = useTransform(scrollYProgress, copyStateFromProgress);
+  const brandOpacity = useTransform(copyState, (state) => state.brand);
+  const privateNoteOpacity = useTransform(copyState, (state) => state.privateNote);
+  const placeOpacity = useTransform(copyState, (state) => state.place);
+
+  return (
+    <>
+      <motion.div className={styles.brandCopy} style={{ opacity: brandOpacity }}>
+        {BRAND}
+      </motion.div>
+      <motion.div
+        className={styles.privateNote}
+        style={{ opacity: privateNoteOpacity }}
+        aria-hidden="true"
+      >
+        {RESIDENCE_LABEL}
+      </motion.div>
+      <motion.div
+        className={styles.placeLabel}
+        style={{ opacity: placeOpacity }}
+        aria-hidden="true"
+      >
+        {LOCATION_LABEL}
+      </motion.div>
+    </>
+  );
+}
+
+interface HeroChapterCopyProps {
+  filmFailed: boolean;
+  houseCtaVisible: boolean;
+  scrollYProgress: MotionValue<number>;
+}
+
+function HeroChapterCopy({ filmFailed, houseCtaVisible, scrollYProgress }: HeroChapterCopyProps) {
+  const copyState = useTransform(scrollYProgress, copyStateFromProgress);
+  const openingOpacity = useTransform(copyState, (state) => state.opening);
+  const stoneNumberOpacity = useTransform(copyState, (state) => state.stoneNumber);
+  const stoneSentenceOpacity = useTransform(copyState, (state) => state.stoneSentence);
+  const stoneNoteOpacity = useTransform(copyState, (state) => state.stoneNote);
+  const shadowOpacity = useTransform(copyState, (state) => state.shadow);
+  const elementHeadingOpacity = useTransform(copyState, (state) => state.elementHeading);
+  const stoneWordOpacity = useTransform(copyState, (state) => state.stoneWord);
+  const shadowWordOpacity = useTransform(copyState, (state) => state.shadowWord);
+  const airWordOpacity = useTransform(copyState, (state) => state.airWord);
+  const lightOpacity = useTransform(copyState, (state) => state.light);
+  const closingBrandOpacity = useTransform(copyState, (state) => state.closingBrand);
+  const closingTextOpacity = useTransform(copyState, (state) => state.closingText);
+  const houseCtaOpacity = useTransform(copyState, (state) => state.houseCta);
+
+  return (
+    <>
+      {filmFailed ? (
+        <h1 className={styles.openingLine}>
+          {"Built from "}
+          <br />
+          {"the ground itself."}
+        </h1>
+      ) : (
+        <motion.h1 className={styles.openingLine} style={{ opacity: openingOpacity }}>
+          {"Built from "}
+          <br />
+          {"the ground itself."}
+        </motion.h1>
+      )}
+
+      <motion.div className={`${styles.copyBlock} ${styles.materialBlock}`} aria-hidden="true">
+        <motion.span className={styles.smallLabel} style={{ opacity: stoneNumberOpacity }}>
+          01 / Material
+        </motion.span>
+        <motion.p className={styles.stoneSentence} style={{ opacity: stoneSentenceOpacity }}>
+          One material.
+          <br />
+          A hundred ways
+          <br />
+          to hold light.
+        </motion.p>
+        <motion.span
+          className={`${styles.smallLabel} ${styles.stoneNote}`}
+          style={{ opacity: stoneNoteOpacity }}
+        >
+          Local stone
+        </motion.span>
+      </motion.div>
+
+      <motion.div className={`${styles.copyBlock} ${styles.shadeBlock}`} aria-hidden="true">
+        <motion.span className={styles.smallLabel} style={{ opacity: shadowOpacity }}>
+          02 / Shade
+        </motion.span>
+      </motion.div>
+
+      <motion.div className={`${styles.copyBlock} ${styles.elementBlock}`} aria-hidden="true">
+        <motion.span className={styles.smallLabel} style={{ opacity: elementHeadingOpacity }}>
+          03 / Elements
+        </motion.span>
+        <motion.div
+          className={`${styles.wordBlock} ${styles.stoneWord}`}
+          style={{ opacity: stoneWordOpacity }}
+        >
+          <strong>Stone</strong>
+          <span>Mass</span>
+        </motion.div>
+        <motion.div
+          className={`${styles.wordBlock} ${styles.shadowWord}`}
+          style={{ opacity: shadowWordOpacity }}
+        >
+          <strong>Shadow</strong>
+          <span>Filter</span>
+        </motion.div>
+        <motion.div
+          className={`${styles.wordBlock} ${styles.airWord}`}
+          style={{ opacity: airWordOpacity }}
+        >
+          <strong>Air</strong>
+          <span>Void</span>
+        </motion.div>
+      </motion.div>
+
+      <motion.div className={`${styles.copyBlock} ${styles.lightBlock}`} aria-hidden="true">
+        <motion.span className={styles.smallLabel} style={{ opacity: lightOpacity }}>
+          04 / Light
+        </motion.span>
+        <motion.p className={styles.lightSentence} style={{ opacity: lightOpacity }}>
+          Between stone
+          <br />
+          and light.
+        </motion.p>
+      </motion.div>
+
+      <motion.div className={`${styles.copyBlock} ${styles.closingBlock}`} aria-hidden="true">
+        <motion.span className={styles.smallLabel} style={{ opacity: closingBrandOpacity }}>
+          {LOCATION_LABEL}
+        </motion.span>
+        <motion.p className={styles.closingLine} style={{ opacity: closingTextOpacity }}>
+          {CLOSING_LINE}
+        </motion.p>
+        <motion.p className={styles.closingStatement} style={{ opacity: closingTextOpacity }}>
+          {CLOSING_STATEMENT}
+        </motion.p>
+      </motion.div>
+
+      <motion.a
+        className={`${styles.houseCta} ${houseCtaVisible ? "" : styles.ctaHidden}`}
+        href={`#${DETAILS_ID}`}
+        aria-label="Explore the house"
+        aria-hidden={!houseCtaVisible}
+        tabIndex={houseCtaVisible ? 0 : -1}
+        style={{ opacity: houseCtaOpacity }}
+      >
+        <span>Explore the house</span>
+        <ArrowDownRight size={22} strokeWidth={1.25} aria-hidden="true" />
+      </motion.a>
+    </>
+  );
+}
+
+interface SoundInvitationProps {
+  onToggle: () => void;
+  opacity: MotionValue<number>;
+  status: SoundStatus;
+  visible: boolean;
+}
+
+function SoundInvitation({ onToggle, opacity, status, visible }: SoundInvitationProps) {
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
+  const isOn = status === "on";
+
+  React.useEffect(() => {
+    if (!visible && document.activeElement === buttonRef.current) {
+      buttonRef.current?.blur();
+    }
+  }, [visible]);
+
+  return (
+    <motion.button
+      ref={buttonRef}
+      type="button"
+      data-testid="sound-invitation"
+      className={styles.invitation}
+      style={{ opacity }}
+      onClick={onToggle}
+      disabled={!visible || isSoundControlDisabled(status)}
+      aria-hidden={!visible}
+      aria-pressed={isOn}
+      tabIndex={visible ? 0 : -1}
+    >
+      <span className={styles.waves} data-on={isOn} aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      <span>
+        <small>Ambient sound</small>
+        <span className={styles.invitationWord}>{isOn ? "Turn sound off" : "Turn sound on"}</span>
+      </span>
+    </motion.button>
+  );
+}
+
+interface ResidenceSoundController {
+  status: SoundStatus;
+  syncFilmTime: (filmTime: number) => void;
+  syncProgress: (progress: number) => void;
+  toggleSound: () => Promise<void>;
+}
+
+function useResidenceSound(
+  frameRef: React.RefObject<HTMLDivElement | null>,
+): ResidenceSoundController {
+  const audioEngineRef = React.useRef<ResidenceAudioEngine | null>(null);
+  const currentFilmTimeRef = React.useRef(0);
+  const currentProgressRef = React.useRef(0);
+  const isInViewportRef = React.useRef(true);
+  const isDocumentVisibleRef = React.useRef(true);
+  const mountedRef = React.useRef(true);
+  const [status, setStatus] = React.useState<SoundStatus>("off");
+
+  const handleEngineStatus = React.useCallback((engineStatus: ResidenceAudioStatus) => {
+    if (!mountedRef.current) return;
+    setStatus(soundStatusFromEngine(engineStatus));
+  }, []);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      audioEngineRef.current?.dispose();
+      audioEngineRef.current = null;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const updateAudioActivity = () => {
+      const active = isAudioActive(isInViewportRef.current, isDocumentVisibleRef.current);
+      audioEngineRef.current?.setActive(active);
+    };
+
+    const stopIntersectionObserver = createIntersectionObserver(frameRef.current, (visible) => {
+      isInViewportRef.current = visible;
+      updateAudioActivity();
+    });
+    const stopVisibilityObserver = createVisibilityObserver((visible) => {
+      isDocumentVisibleRef.current = visible;
+      updateAudioActivity();
+    });
+
+    return () => {
+      stopIntersectionObserver();
+      stopVisibilityObserver();
+    };
+  }, [frameRef]);
+
+  const syncFilmTime = React.useCallback((filmTime: number) => {
+    currentFilmTimeRef.current = filmTime;
+    const engine = audioEngineRef.current;
+    engine?.applyMix(soundMixFromTime(filmTime));
+    engine?.setFilmTime(filmTime);
+  }, []);
+
+  const syncProgress = React.useCallback((progress: number) => {
+    currentProgressRef.current = progress;
+    audioEngineRef.current?.setProgress(progress);
+  }, []);
+
+  const toggleSound = React.useCallback(async () => {
+    if (isSoundControlDisabled(status)) return;
+
+    if (status === "on") {
+      audioEngineRef.current?.disable();
+      setStatus("off");
+      return;
+    }
+
+    setStatus("loading");
+    const engine =
+      audioEngineRef.current ??
+      createResidenceAudio({
+        assets: {
+          loops: AUDIO_ASSETS.loops,
+          intermittent: AUDIO_ASSETS.intermittent,
+          interiorCue: AUDIO_ASSETS.interiorCue,
+        },
+        onStatusChange: handleEngineStatus,
+      });
+    audioEngineRef.current = engine;
+
+    const result = await engine.enable();
+    if (!mountedRef.current) return;
+
+    if (result.ok) {
+      const filmTime = currentFilmTimeRef.current;
+      engine.applyMix(soundMixFromTime(filmTime));
+      engine.setFilmTime(filmTime);
+      engine.setProgress(currentProgressRef.current);
+      engine.setActive(isAudioActive(isInViewportRef.current, isDocumentVisibleRef.current));
+      setStatus("on");
+      return;
+    }
+
+    setStatus("unavailable");
+  }, [handleEngineStatus, status]);
+
+  return { status, syncFilmTime, syncProgress, toggleSound };
+}
 
 function ScrollHero() {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const frameRef = React.useRef<HTMLDivElement>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
-  const posterRef = React.useRef<HTMLImageElement>(null);
-  const reducedMotionFrameRef = React.useRef<HTMLDivElement>(null);
+  const sound = useResidenceSound(frameRef);
 
-  const [reducedMotion, setReducedMotion] = React.useState(false);
-  const [videoLoaded, setVideoLoaded] = React.useState(false);
-  const [audioContext, setAudioContext] = React.useState<AudioContext | null>(null);
-  const [audioNodes, setAudioNodes] = React.useState<Map<string, AudioBufferSourceNode | GainNode | BiquadFilterNode>>(new Map());
-  const [soundEnabled, setSoundEnabled] = React.useState(false);
-  const [audioUnavailable, setAudioUnavailable] = React.useState(false);
-
-  const scrollProgress = useMotionValue(0);
-  const videoTime = useMotionValue(0);
-  const springProgress = useSpring(scrollProgress, { stiffness: 100, damping: 30 });
+  const [filmFailed, setFilmFailed] = React.useState(false);
+  const [grain] = React.useState<GrainTile | null>(() => createGrainTile());
+  const [houseCtaVisible, setHouseCtaVisible] = React.useState(false);
+  const [invitationVisible, setInvitationVisible] = React.useState(true);
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
     offset: ["start start", "end start"],
   });
+  const filmTime = useTransform(scrollYProgress, filmTimeFromProgress);
 
-  const brandOpacity = useTransform(scrollYProgress, [0, 0.05], [1, 0]);
-  const residenceLabelOpacity = useTransform(scrollYProgress, [0, 0.05], [1, 0]);
-  const locationLabelOpacity = useTransform(scrollYProgress, [0, 0.05], [1, 0]);
-  const openingOpacity = useTransform(scrollYProgress, [0.02, 0.1, 0.22, 0.28], [0, 1, 1, 0]);
-
-  const chapter0NumberOpacity = useTransform(scrollYProgress, [0.05, 0.1, 0.22, 0.28], [0, 1, 1, 0]);
-  const chapter0HeadlineOpacity = useTransform(scrollYProgress, [0.08, 0.15, 0.25, 0.3], [0, 1, 1, 0]);
-  const chapter0SublineOpacity = useTransform(scrollYProgress, [0.12, 0.2, 0.28, 0.35], [0, 1, 1, 0]);
-
-  const chapter1NumberOpacity = useTransform(scrollYProgress, [0.25, 0.3, 0.45, 0.5], [0, 1, 1, 0]);
-
-  const chapter2NumberOpacity = useTransform(scrollYProgress, [0.5, 0.55, 0.7, 0.75], [0, 1, 1, 0]);
-  const chapter2HeadlineOpacity = useTransform(scrollYProgress, [0.53, 0.6, 0.7, 0.75], [0, 1, 1, 0]);
-  const chapter2SublineOpacity = useTransform(scrollYProgress, [0.57, 0.65, 0.72, 0.78], [0, 1, 1, 0]);
-  const chapter2Subline2Opacity = useTransform(scrollYProgress, [0.6, 0.68, 0.75, 0.8], [0, 1, 1, 0]);
-
-  const chapter3NumberOpacity = useTransform(scrollYProgress, [0.75, 0.8, 0.9, 0.95], [0, 1, 1, 0]);
-  const chapter3HeadlineOpacity = useTransform(scrollYProgress, [0.78, 0.85, 0.92, 0.98], [0, 1, 1, 0]);
-
-  const closingOpacity = useTransform(scrollYProgress, [0.9, 0.95, 1, 1], [0, 1, 1, 0]);
-  const statementOpacity = useTransform(scrollYProgress, [0.93, 0.98, 1, 1], [0, 1, 1, 0]);
-
-  const playOneShot = React.useCallback(
-    (_name: string, buffer: AudioBuffer, gainNode: GainNode) => {
-      if (!audioContext) return;
-      const source = audioContext.createBufferSource();
-      source.buffer = buffer;
-      source.connect(gainNode);
-      source.start(0);
-    },
-    [audioContext]
+  const invitationOpacity = useTransform(
+    scrollYProgress,
+    (progress) => copyStateFromProgress(progress).invitation,
   );
 
-  const updateAudio = React.useCallback(
-    (time: number) => {
-      if (!audioContext || audioNodes.size === 0) return;
-      const progress = time / FILM.duration;
+  useMotionValueEvent(filmTime, "change", (time) => {
+    syncVideoTime(videoRef.current, time);
+    sound.syncFilmTime(time);
+  });
 
-      for (const layer of AUDIO_LAYERS.loops) {
-        const gainNode = audioNodes.get(`${layer.name}Gain`) as GainNode | undefined;
-        if (!gainNode) continue;
-
-        if (progress >= layer.start && progress <= layer.end) {
-          const localProgress = (progress - layer.start) / (layer.end - layer.start);
-          const targetGain = layer.name === "room" ? 0.4 : 0.3;
-          gainNode.gain.linearRampToValueAtTime(targetGain * localProgress, audioContext.currentTime + 0.1);
-        } else {
-          gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.1);
-        }
-      }
-
-      const filter = audioNodes.get("filter") as BiquadFilterNode | undefined;
-      if (filter && progress >= 0.6 && progress <= 0.85) {
-        filter.frequency.linearRampToValueAtTime(800, audioContext.currentTime + 0.1);
-      } else if (filter) {
-        filter.frequency.linearRampToValueAtTime(20000, audioContext.currentTime + 0.1);
-      }
-
-      for (const shot of AUDIO_LAYERS.intermittent) {
-        const buffer = audioNodes.get(shot.name) as AudioBuffer | undefined;
-        if (!buffer) continue;
-        if (Math.abs(progress - shot.time) < 0.005) {
-          const masterGain = audioNodes.get("master") as GainNode | undefined;
-          if (masterGain) playOneShot(shot.name, buffer, masterGain);
-        }
-      }
-
-      if (Math.abs(progress - AUDIO_LAYERS.interiorCue.time) < 0.005) {
-        const buffer = audioNodes.get(AUDIO_LAYERS.interiorCue.name) as AudioBuffer | undefined;
-        const masterGain = audioNodes.get("master") as GainNode | undefined;
-        if (buffer && masterGain) playOneShot(AUDIO_LAYERS.interiorCue.name, buffer, masterGain);
-      }
-    },
-    [audioContext, audioNodes, playOneShot]
-  );
-
-  const resumeAudio = React.useCallback(() => {
-    if (audioContext?.state === "suspended") {
-      audioContext.resume();
-    }
-  }, [audioContext]);
-
-  const suspendAudio = React.useCallback(() => {
-    if (audioContext?.state === "running") {
-      audioContext.suspend();
-    }
-  }, [audioContext]);
-
-  React.useEffect(() => {
-    const unsubscribe = scrollYProgress.on("change", (v) => {
-      scrollProgress.set(Math.max(0, Math.min(1, v)));
-    });
-    return unsubscribe;
-  }, [scrollYProgress, scrollProgress]);
-
-  React.useEffect(() => {
-    const unsub = videoTime.on("change", (t) => {
-      if (videoRef.current && !videoRef.current.paused) {
-        videoRef.current.currentTime = t;
-      }
-      updateAudio(t);
-    });
-    return unsub;
-  }, [videoTime, updateAudio]);
-
-  React.useEffect(() => {
-    const unsub = springProgress.on("change", (v) => {
-      videoTime.set(progressToTime(v, FILM.duration));
-    });
-    return unsub;
-  }, [springProgress, videoTime]);
-
-  const reducedMotionStateRef = React.useRef(isReducedMotion());
-  React.useEffect(() => {
-    reducedMotionStateRef.current = isReducedMotion();
-    setReducedMotion(reducedMotionStateRef.current);
-    return createReducedMotionObserver((reduced) => {
-      reducedMotionStateRef.current = reduced;
-      setReducedMotion(reduced);
-    });
-  }, []);
-
-  React.useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    return createIntersectionObserver(frame, (visible) => {
-      if (videoRef.current) {
-        if (visible && soundEnabled) {
-          videoRef.current.play().catch(() => {});
-          resumeAudio();
-        } else {
-          videoRef.current.pause();
-          suspendAudio();
-        }
-      }
-    });
-  }, [soundEnabled, resumeAudio, suspendAudio]);
-
-  React.useEffect(() => {
-    return createVisibilityObserver((visible) => {
-      if (videoRef.current) {
-        if (visible && soundEnabled) {
-          videoRef.current.play().catch(() => {});
-          resumeAudio();
-        } else {
-          videoRef.current.pause();
-          suspendAudio();
-        }
-      }
-    });
-  }, [soundEnabled, resumeAudio, suspendAudio]);
-
-  const initAudio = React.useCallback(async () => {
-    if (typeof AudioContext === "undefined") {
-      setAudioUnavailable(true);
-      return;
-    }
-    const ctx = new AudioContext();
-    setAudioContext(ctx);
-
-    const nodes = new Map<string, AudioBufferSourceNode | GainNode | BiquadFilterNode>();
-    const buffers: Map<string, AudioBuffer> = new Map();
-
-    try {
-      for (const layer of AUDIO_LAYERS.loops) {
-        const response = await fetch(layer.url);
-        const arrayBuffer = await response.arrayBuffer();
-        const buffer = await ctx.decodeAudioData(arrayBuffer);
-        buffers.set(layer.name, buffer);
-      }
-      for (const layer of AUDIO_LAYERS.intermittent) {
-        const response = await fetch(layer.url);
-        const arrayBuffer = await response.arrayBuffer();
-        const buffer = await ctx.decodeAudioData(arrayBuffer);
-        buffers.set(layer.name, buffer);
-      }
-      const response = await fetch(AUDIO_LAYERS.interiorCue.url);
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = await ctx.decodeAudioData(arrayBuffer);
-      buffers.set(AUDIO_LAYERS.interiorCue.name, buffer);
-    } catch {
-      setAudioUnavailable(true);
-      return;
-    }
-
-    const masterGain = ctx.createGain();
-    masterGain.gain.value = 0.6;
-    masterGain.connect(ctx.destination);
-    nodes.set("master", masterGain);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 20000;
-    filter.connect(masterGain);
-    nodes.set("filter", filter);
-
-    for (const layer of AUDIO_LAYERS.loops) {
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(filter);
-      nodes.set(`${layer.name}Gain`, gain);
-      const source = ctx.createBufferSource();
-      source.buffer = buffers.get(layer.name)!;
-      source.loop = true;
-      source.connect(gain);
-      source.start(0);
-      nodes.set(`${layer.name}Source`, source);
-    }
-
-    setAudioNodes(nodes);
-  }, []);
-
-  const toggleSound = React.useCallback(async () => {
-    if (!soundEnabled) {
-      if (!audioContext) {
-        await initAudio();
-      }
-      if (audioContext?.state === "suspended") {
-        await audioContext.resume();
-      }
-      if (videoRef.current) {
-        await videoRef.current.play().catch(() => {});
-      }
-      setSoundEnabled(true);
-    } else {
-      if (videoRef.current) videoRef.current.pause();
-      suspendAudio();
-      setSoundEnabled(false);
-    }
-  }, [soundEnabled, audioContext, initAudio, suspendAudio]);
-
-  React.useEffect(() => {
-    if (!videoRef.current) return;
-    const video = videoRef.current;
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "metadata";
-
-    const handleLoadedData = () => setVideoLoaded(true);
-
-    video.addEventListener("loadeddata", handleLoadedData);
-
-    return () => {
-      video.removeEventListener("loadeddata", handleLoadedData);
-    };
-  }, []);
-
-  if (reducedMotion) {
-    return (
-      <div className={styles.reducedMotionFrame} ref={reducedMotionFrameRef} role="region" aria-label="Residence hero, reduced motion">
-        <img
-          ref={posterRef}
-          src={FILM.reducedMotionStill}
-          alt=""
-          className={styles.reducedMotionImage}
-          aria-hidden="true"
-        />
-        <div className={styles.reducedMotionBrand}>{BRAND}</div>
-        <h1 className={styles.reducedMotionOpening}>{OPENING_LINE}</h1>
-        <p className={styles.reducedMotionClosing}>{CLOSING_LINE}</p>
-        <p className={styles.reducedMotionStatement}>{CLOSING_STATEMENT}</p>
-      </div>
+  useMotionValueEvent(scrollYProgress, "change", (progress) => {
+    const copyState = copyStateFromProgress(progress);
+    const nextHouseCtaVisible = copyState.houseCta > 0.02;
+    const nextInvitationVisible = copyState.invitation > 0.01;
+    setHouseCtaVisible((current) =>
+      current === nextHouseCtaVisible ? current : nextHouseCtaVisible,
     );
-  }
+    setInvitationVisible((current) =>
+      current === nextInvitationVisible ? current : nextInvitationVisible,
+    );
+    sound.syncProgress(progress);
+  });
 
   return (
     <div
       ref={containerRef}
-      className={`${styles.hero} ${styles.heroDesktop}`}
+      className={styles.hero}
       role="region"
       aria-label="James Stone Residence scroll experience"
     >
       <div ref={frameRef} className={styles.frame}>
-        <div className={styles.videoWrapper} aria-hidden="true">
-          <video
-            ref={videoRef}
-            className={`${styles.video} ${videoLoaded ? styles.videoLoaded : ""}`}
-            poster={FILM.poster}
-            playsInline
-            muted
-            preload="metadata"
-            aria-hidden="true"
-          >
-            <source src={FILM.webm} type="video/webm" />
-            <source src={FILM.mp4} type="video/mp4" />
-          </video>
-          <img
-            ref={posterRef}
-            src={FILM.poster}
-            alt=""
-            className={styles.poster}
-            aria-hidden="true"
-          />
-          <div className={styles.grain} aria-hidden="true" />
-          <div className={styles.gradientOverlay} aria-hidden="true" />
-        </div>
+        <HeroMedia
+          filmFailed={filmFailed}
+          grain={grain}
+          onFilmError={() => setFilmFailed(true)}
+          videoRef={videoRef}
+        />
 
-        <div className={styles.copyLayer} style={{ top: 0, left: 0, right: 0, bottom: 0 }} aria-hidden="true">
-          <motion.div className={styles.brandCopy} style={{ opacity: brandOpacity }}>
-            {BRAND}
-          </motion.div>
-          <motion.div className={styles.residenceLabel} style={{ opacity: residenceLabelOpacity }}>
-            {RESIDENCE_LABEL}
-          </motion.div>
-          <motion.div className={styles.locationLabel} style={{ opacity: locationLabelOpacity }}>
-            {LOCATION_LABEL}
-          </motion.div>
+        <HeroLabels scrollYProgress={scrollYProgress} />
 
-          <motion.p className={styles.openingLine} style={{ opacity: openingOpacity }}>
-            {OPENING_LINE}
-          </motion.p>
+        <SoundToggle
+          status={sound.status}
+          onToggle={() => void sound.toggleSound()}
+          className={styles.soundControlPosition}
+        />
 
-          <motion.p className={styles.chapterNumber} style={{ opacity: chapter0NumberOpacity }}>
-            {CHAPTERS[0].number}
-          </motion.p>
-          <motion.p className={styles.chapterHeadline} style={{ opacity: chapter0HeadlineOpacity }}>
-            {CHAPTERS[0].headline}
-          </motion.p>
-          <motion.p className={styles.chapterSubline} style={{ opacity: chapter0SublineOpacity }}>
-            {CHAPTERS[0].subline}
-          </motion.p>
+        <SoundInvitation
+          onToggle={() => void sound.toggleSound()}
+          opacity={invitationOpacity}
+          status={sound.status}
+          visible={invitationVisible}
+        />
 
-          <motion.p className={styles.chapterNumber} style={{ opacity: chapter1NumberOpacity }}>
-            {CHAPTERS[1].number}
-          </motion.p>
-
-          <motion.p className={styles.chapterNumber} style={{ opacity: chapter2NumberOpacity }}>
-            {CHAPTERS[2].number}
-          </motion.p>
-          <motion.p className={styles.chapterHeadline} style={{ opacity: chapter2HeadlineOpacity }}>
-            {CHAPTERS[2].headline}
-          </motion.p>
-          <motion.p className={styles.chapterSubline} style={{ opacity: chapter2SublineOpacity }}>
-            {CHAPTERS[2].subline}
-          </motion.p>
-          <motion.p className={styles.chapterSubline2} style={{ opacity: chapter2Subline2Opacity }}>
-            {CHAPTERS[2].subline2}
-          </motion.p>
-
-          <motion.p className={styles.chapterNumber} style={{ opacity: chapter3NumberOpacity }}>
-            {CHAPTERS[3].number}
-          </motion.p>
-          <motion.p className={styles.chapterHeadline} style={{ opacity: chapter3HeadlineOpacity }}>
-            {CHAPTERS[3].headline}
-          </motion.p>
-
-          <motion.p className={styles.closingLine} style={{ opacity: closingOpacity }}>
-            {CLOSING_LINE}
-          </motion.p>
-          <motion.p className={styles.closingStatement} style={{ opacity: statementOpacity }}>
-            {CLOSING_STATEMENT}
-          </motion.p>
-        </div>
+        <HeroChapterCopy
+          filmFailed={filmFailed}
+          houseCtaVisible={houseCtaVisible}
+          scrollYProgress={scrollYProgress}
+        />
       </div>
-
-      <button
-        className={`${styles.soundControl} ${soundEnabled ? styles.soundControlPressed : ""}`}
-        onClick={toggleSound}
-        disabled={audioUnavailable}
-        aria-pressed={soundEnabled}
-        aria-label={soundEnabled ? "Turn off ambient sound" : "Turn on ambient sound"}
-        aria-disabled={audioUnavailable}
-        title={audioUnavailable ? "Sound unavailable in this browser" : ""}
-      >
-        <span className={styles.soundIcon} aria-hidden="true">
-          {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-        </span>
-        <span>{soundEnabled ? "Sound on" : audioUnavailable ? "Sound unavailable" : "Sound off"}</span>
-      </button>
     </div>
   );
 }
 
 export function StoneHouseScrollHero() {
-  return <ScrollHero />;
+  const reducedMotion = useReducedMotion();
+
+  return reducedMotion ? <ReducedMotionHero /> : <ScrollHero />;
 }

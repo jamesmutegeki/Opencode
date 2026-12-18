@@ -1,26 +1,26 @@
-import { StoneHouseScrollHero } from "@/components/residence/stone-house-scroll-hero";
+import { InquiryDialog } from "@/components/residence/inquiry-dialog";
 import { PropertyIntro } from "@/components/residence/property-intro";
 import { ResidenceGallery } from "@/components/residence/residence-gallery";
-import { InquiryDialog } from "@/components/residence/inquiry-dialog";
+import { StoneHouseScrollHero } from "@/components/residence/stone-house-scroll-hero";
 import { CLOSING_LINE, CLOSING_STATEMENT } from "@/lib/residence-data";
+import styles from "./home-page.module.css";
 
 export function HomePage() {
   return (
     <>
+      <a className={styles.skipLink} href="#main-content">
+        Skip to main content
+      </a>
       <StoneHouseScrollHero />
-      <main>
+      <main id="main-content">
         <PropertyIntro />
         <ResidenceGallery />
       </main>
-      <footer className="relative py-20 md:py-32 px-6 bg-background">
-        <div className="max-w-4xl mx-auto text-center">
-          <p className="font-heading text-3xl md:text-4xl lg:text-5xl font-medium tracking-tight">
-            {CLOSING_LINE}
-          </p>
-          <p className="mt-6 text-lg md:text-xl text-muted-foreground leading-relaxed">
-            {CLOSING_STATEMENT}
-          </p>
-          <div className="mt-12">
+      <footer className={styles.footer}>
+        <div className={styles.footerInner}>
+          <h2 className={styles.footerHeading}>{CLOSING_LINE}</h2>
+          <p className={styles.footerStatement}>{CLOSING_STATEMENT}</p>
+          <div className={styles.action}>
             <InquiryDialog />
           </div>
         </div>
