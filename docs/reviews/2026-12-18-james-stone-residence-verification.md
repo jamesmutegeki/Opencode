@@ -4,7 +4,7 @@ Date: December 18, 2026
 
 ## Scope
 
-This note records the final verification of the uncommitted residence application. The review covers the source, unit and component tests, Playwright journeys, production build, documentation, and the accessibility, security, and lifecycle changes made after the first implementation pass.
+This note records the final verification of the residence application before its final commits. The review covers the source, unit and component tests, Playwright journeys, production build, documentation, and the accessibility, security, and lifecycle changes made after the first implementation pass.
 
 ## Automated checks
 
